@@ -729,14 +729,14 @@
                     </button>
                 </div>
 
-                <!-- กราฟเปรียบเทียบสรุปสถิติการบันทึกข้อมูลในแต่ละวัน -->
+                <!-- กราฟเปรียบเทียบสรุปสถิติการบันทึกข้อมูลในแต่ละวัน (ย้อนหลัง 30 วัน) -->
                 <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
                     <div class="flex flex-wrap justify-between items-center gap-2">
                         <div>
                             <h3 class="font-bold text-slate-900 text-xs sm:text-sm flex items-center gap-1.5">
-                                <span>📊</span> กราฟเปรียบเทียบการบันทึกข้อมูลในแต่ละวัน (ย้อนหลัง 7 วัน)
+                                <span>📊</span> กราฟเปรียบเทียบการบันทึกข้อมูลในแต่ละวัน (ย้อนหลัง 30 วัน)
                             </h3>
-                            <p class="text-[11px] text-gray-500">เปรียบเทียบจำนวนรถที่บันทึกแต่ละวัน แยกตามสัดส่วนมีสติกเกอร์และไม่มีสติกเกอร์</p>
+                            <p class="text-[11px] text-gray-500">เลื่อนซ้าย-ขวาเพื่อดูสถิติรายวันครบทั้ง 30 วัน • คลิกที่แท่งกราฟเพื่อดูรายละเอียดของวันนั้น</p>
                         </div>
                         <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
                             <span class="flex items-center gap-1 text-emerald-700"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> มีสติกเกอร์</span>
@@ -744,7 +744,7 @@
                             <span class="flex items-center gap-1 text-indigo-700"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-600 inline-block"></span> วันที่เลือก</span>
                         </div>
                     </div>
-                    <div id="dash-daily-chart-container" class="bg-white border border-slate-200 rounded-xl p-3"></div>
+                    <div id="dash-daily-chart-container" class="bg-white border border-slate-200 rounded-xl p-3 overflow-x-auto"></div>
                 </div>
 
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1097,6 +1097,9 @@
                             <input type="text" id="clone-project-name" value="ระบบบันทึกรถจอดค้างคืน" class="w-full p-2.5 bg-white border border-purple-300 rounded-xl font-bold text-gray-900 outline-none focus:ring-2 focus:ring-purple-500">
                             <label class="block font-semibold text-gray-700 pt-1">🔖 ป้ายกำกับโครงการย่อย / อาคาร</label>
                             <input type="text" id="clone-project-sub" value="APW.Gasie" class="w-full p-2.5 bg-white border border-purple-200 rounded-xl font-semibold text-purple-900 outline-none focus:ring-2 focus:ring-purple-500">
+                            <label class="block font-bold text-blue-900 pt-1">☁️ Google Apps Script Web App URL สำหรับฝังในตัวสำเนา</label>
+                            <input type="url" id="clone-sheet-url" placeholder="https://script.google.com/macros/s/xxxxxx/exec" class="w-full p-2.5 bg-white border border-blue-300 rounded-xl font-mono text-[11px] text-blue-950 outline-none focus:ring-2 focus:ring-blue-500">
+                            <p class="text-[10px] text-gray-500">* หากเว้นว่างจะใช้ค่า URL ปัจจุบันของระบบ หรือกรอก URL ใหม่สำหรับโครงการสำเนา</p>
                         </div>
 
                         <div class="bg-indigo-50/50 border border-indigo-200 rounded-xl p-3.5 space-y-2">
@@ -1748,6 +1751,10 @@
                     saveLocalOnly();
                     updateLayoutUI();
                     updateMainUI();
+                    const currentSpotInput = document.getElementById('input-spot')?.value;
+                    if (currentSpotInput && currentAppMode === 'frontend') {
+                        window.loadExistingSpotOccupant(currentSpotInput);
+                    }
                     const statusEl = document.getElementById('sync-status');
                     const nowStr = new Date().toLocaleTimeString('th-TH');
                     if (statusEl) statusEl.innerText = `☁️ ซิงค์ข้อมูลล่าสุด ${nowStr} น. (ทุก ${autoSyncIntervalSec}วิ)`;
@@ -2490,7 +2497,62 @@
             const settingsEditor = document.getElementById('settings-map-editor');
             if (dedEditor) renderInteractiveLayoutEditor(dedEditor, currentSettingsLayoutId);
             if (settingsEditor) renderInteractiveLayoutEditor(settingsEditor, currentSettingsLayoutId);
+
+            const dedTabs = document.getElementById('dedicated-layout-tabs');
+            const settingsTabs = document.getElementById('settings-map-tabs');
+            const tabsHtml = layouts.map(l => `
+                <button type="button" onclick="window.selectSettingsLayout('${l.id}')" class="px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition ${l.id === currentSettingsLayoutId ? 'bg-indigo-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'}">
+                    ${esc(l.name)} (${(l.pins || []).length})
+                </button>
+            `).join('');
+            if (dedTabs) dedTabs.innerHTML = tabsHtml;
+            if (settingsTabs) settingsTabs.innerHTML = tabsHtml;
+
+            const sLayout = layouts.find(l => l.id === currentSettingsLayoutId) || layouts[0];
+            if (sLayout) {
+                const zoneNameEl = document.getElementById('editor-active-zone-name');
+                if (zoneNameEl) zoneNameEl.innerText = sLayout.name;
+                const pinCountEl = document.getElementById('editor-pin-count-label');
+                if (pinCountEl) pinCountEl.innerText = `${(sLayout.pins || []).length} ช่องจอด`;
+                const zoomLblEl = document.getElementById('editor-zoom-label');
+                if (zoomLblEl) zoomLblEl.innerText = `${Math.round(currentEditorZoom * 100)}%`;
+
+                const pinListEl = document.getElementById('dedicated-pin-list');
+                if (pinListEl) {
+                    pinListEl.innerHTML = (sLayout.pins || []).map(pin => `
+                        <button type="button" onclick="window.editOrDeletePin('${sLayout.id}', '${pin.id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 hover:bg-amber-100 text-indigo-900 border border-indigo-200 transition">
+                            📍 ${esc(pin.name)}
+                        </button>
+                    `).join('');
+                }
+            }
+
+            const orderMgrEl = document.getElementById('layout-order-manager-list');
+            if (orderMgrEl) {
+                orderMgrEl.innerHTML = layouts.map((l, idx) => `
+                    <div class="p-2.5 rounded-xl border ${l.id === currentSettingsLayoutId ? 'bg-indigo-50 border-indigo-300' : 'bg-gray-50 border-gray-200'} flex items-center justify-between gap-2 text-xs">
+                        <button type="button" onclick="window.selectSettingsLayout('${l.id}')" class="font-bold text-left text-gray-800 hover:text-indigo-700 truncate">
+                            ${idx + 1}. ${esc(l.name)} <span class="text-gray-500 font-normal">(${(l.pins || []).length} หมุด)</span>
+                        </button>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" onclick="window.moveLayoutByIndex(${idx}, -1)" ${idx === 0 ? 'disabled' : ''} class="px-2 py-1 bg-white border rounded font-bold disabled:opacity-40">⬆️</button>
+                            <button type="button" onclick="window.moveLayoutByIndex(${idx}, 1)" ${idx === layouts.length - 1 ? 'disabled' : ''} class="px-2 py-1 bg-white border rounded font-bold disabled:opacity-40">⬇️</button>
+                        </div>
+                    </div>
+                `).join('');
+            }
         }
+
+        window.moveLayoutByIndex = function(idx, direction) {
+            const targetIdx = idx + direction;
+            if (idx < 0 || targetIdx < 0 || targetIdx >= layouts.length) return;
+            const temp = layouts[idx];
+            layouts[idx] = layouts[targetIdx];
+            layouts[targetIdx] = temp;
+            autoSaveData('reorderLayouts');
+            updateLayoutUI();
+            showToast(`ย้ายลำดับผัง "${temp.name}" เรียบร้อย`);
+        };
 
         function renderInteractiveLayoutEditor(containerEl, layoutId) {
             const sLayout = layouts.find(l => l.id === layoutId) || layouts[0];
@@ -2762,12 +2824,26 @@
             }
         }
 
+        function normSpotKey(s) {
+            return String(s ?? '').trim().replace(/\s+/g, '').toLowerCase();
+        }
+
+        function findOccupantBySpot(spotName) {
+            const targetKey = normSpotKey(spotName);
+            if (!targetKey) return null;
+            return parkings.find(p => normSpotKey(p?.spot) === targetKey) || null;
+        }
+
         window.pickSpotFromMap = function(spotName) {
             const spotInput = document.getElementById('input-spot');
             if (spotInput) spotInput.value = spotName;
-            window.loadExistingSpotOccupant(spotName);
+            const occ = window.loadExistingSpotOccupant(spotName);
             window.saveDraftForm();
-            showToast(`เลือกช่องจอด ${spotName}`);
+            if (occ) {
+                showToast(`ดึงข้อมูลช่อง ${occ.spot} (${occ.plate}) มาแสดงเพื่ออัปเดตแล้ว`);
+            } else {
+                showToast(`เลือกช่องจอด ${spotName} (ช่องว่าง)`);
+            }
         };
 
         window.handleSpotInputChange = function(spotVal) {
@@ -2775,10 +2851,7 @@
         };
 
         window.loadExistingSpotOccupant = function(spotName) {
-            const cleanSpot = String(spotName || '').trim();
-            const occ = cleanSpot
-                ? parkings.find(p => String(p.spot || '').trim().toLowerCase() === cleanSpot.toLowerCase())
-                : null;
+            const occ = findOccupantBySpot(spotName);
             const panel = document.getElementById('existing-occupant-panel');
             const submitBtnText = document.getElementById('btn-submit-text');
 
@@ -2802,7 +2875,7 @@
                     const allowedDays = 7 + Number(occ.extendedDays || 0);
                     panel.classList.remove('hidden');
                     panel.innerHTML = `
-                        <div class="bg-blue-50 border-2 border-blue-300 rounded-2xl p-3.5 text-xs flex flex-wrap justify-between items-center gap-2.5 animate-fade-in">
+                        <div class="bg-blue-50 border-2 border-blue-400 rounded-2xl p-3.5 text-xs flex flex-wrap justify-between items-center gap-2.5 animate-fade-in shadow-sm">
                             <div class="space-y-0.5">
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="bg-red-600 text-white font-extrabold px-2 py-0.5 rounded-lg">🚗 ช่อง ${esc(occ.spot)} มีรถจอดอยู่</span>
@@ -2810,11 +2883,14 @@
                                     <span class="px-2 py-0.5 rounded-full font-bold text-[10px] ${days > allowedDays ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'}">วันที่ ${days} / ${allowedDays} วัน</span>
                                 </div>
                                 <span class="text-gray-700 block">🏠 บ้านเลขที่: <b>${esc(occ.houseNumber || '-')}</b> • 🏷️ สติกเกอร์: <b>${esc(occ.sticker || '-')}</b> • 📅 เริ่มจอด: ${formatDateThai(occ.checkInDate)}</span>
-                                <span class="text-[11px] text-blue-700 block">✏️ แก้ไขข้อมูลในฟอร์มด้านล่างแล้วกดปุ่มบันทึกเพื่ออัปเดต หรือกดนำรถออก</span>
+                                <span class="text-[11px] text-blue-700 font-semibold block">✏️ ระบบดึงข้อมูลเดิมมาแสดงแล้ว สามารถแก้ไขแล้วกดอัปเดต หรือกดนำรถออก</span>
                             </div>
                             <div class="flex items-center gap-1.5">
                                 <button type="button" onclick="window.checkoutCar('${occ.id}')" class="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3 py-2 rounded-xl shadow-sm transition">
                                     🚘 นำรถคันนี้ออก
+                                </button>
+                                <button type="button" onclick="window.clearDraftForm()" class="bg-white hover:bg-gray-100 text-gray-700 border border-gray-300 font-bold px-2.5 py-2 rounded-xl transition">
+                                    ล้างค่า
                                 </button>
                             </div>
                         </div>
@@ -2828,6 +2904,7 @@
                 }
             }
             window.checkRecordWarnings();
+            return occ;
         };
 
         window.checkRecordWarnings = function() {
@@ -2881,7 +2958,7 @@
 
             const dupPlateCar = parkings.find(p =>
                 normPlate(p.plate) === normPlate(plate) &&
-                String(p.spot).toLowerCase() !== spot.toLowerCase()
+                normSpotKey(p.spot) !== normSpotKey(spot)
             );
             if (dupPlateCar) {
                 const moveCar = await window.customDialog({
@@ -2895,7 +2972,7 @@
             }
 
             captureStateSnapshot('บันทึกรถจอด', `${spot} (${plate})`);
-            const existingIdx = parkings.findIndex(p => String(p.spot).toLowerCase() === spot.toLowerCase());
+            const existingIdx = parkings.findIndex(p => normSpotKey(p.spot) === normSpotKey(spot));
             const recordObj = {
                 id: existingIdx !== -1 ? parkings[existingIdx].id : ('pk-' + Date.now()),
                 spot, houseNumber: house, sticker, plate, checkInDate, recorder,
@@ -3124,7 +3201,7 @@
             baseDate.setHours(0, 0, 0, 0);
 
             const daysSummary = [];
-            for (let offset = -6; offset <= 0; offset++) {
+            for (let offset = -29; offset <= 0; offset++) {
                 const d = new Date(baseDate);
                 d.setDate(baseDate.getDate() + offset);
                 const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3137,7 +3214,8 @@
 
                 daysSummary.push({
                     isoDate,
-                    shortLabel: d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }),
+                    shortLabel: `${d.getDate()}/${d.getMonth() + 1}`,
+                    fullThaiLabel: d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: '2-digit' }),
                     total: recs.length,
                     withSticker,
                     withoutSticker,
@@ -3148,21 +3226,22 @@
             const maxTotal = Math.max(1, ...daysSummary.map(item => item.total));
 
             chartEl.innerHTML = `
-                <div class="grid grid-cols-7 gap-1.5 sm:gap-3 items-end h-44 pt-6 pb-1 px-1">
+                <div class="min-w-[1020px] grid grid-cols-30 gap-1.5 items-end h-48 pt-6 pb-1 px-1" style="grid-template-columns: repeat(30, minmax(28px, 1fr));">
                     ${daysSummary.map(item => {
                         const totalHeightPct = Math.round((item.total / maxTotal) * 100);
                         const withHeightPct = item.total > 0 ? Math.round((item.withSticker / item.total) * 100) : 0;
                         const withoutHeightPct = item.total > 0 ? Math.max(0, 100 - withHeightPct) : 0;
                         return `
                             <div onclick="document.getElementById('dash-date-picker').value='${item.isoDate}'; window.renderDashboard();"
+                                 title="${esc(item.fullThaiLabel)} • รวม ${item.total} คัน (มีสติกเกอร์ ${item.withSticker} | ไม่มีสติกเกอร์ ${item.withoutSticker})"
                                  class="flex flex-col items-center justify-end h-full cursor-pointer group">
-                                <span class="text-[11px] font-extrabold mb-1 ${item.isSelected ? 'text-indigo-700' : 'text-gray-700'}">${item.total}</span>
-                                <div class="w-full max-w-[42px] bg-slate-100 rounded-t-lg overflow-hidden flex flex-col justify-end border ${item.isSelected ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200'}"
+                                <span class="text-[10px] font-extrabold mb-1 ${item.isSelected ? 'text-indigo-700' : 'text-gray-700'}">${item.total}</span>
+                                <div class="w-full max-w-[24px] bg-slate-100 rounded-t-md overflow-hidden flex flex-col justify-end border ${item.isSelected ? 'border-indigo-500 ring-2 ring-indigo-200' : 'border-slate-200'}"
                                      style="height: ${Math.max(8, totalHeightPct)}%;">
                                     ${item.withoutSticker > 0 ? `<div style="height: ${withoutHeightPct}%" class="bg-amber-500 w-full"></div>` : ''}
                                     ${item.withSticker > 0 ? `<div style="height: ${withHeightPct}%" class="bg-emerald-500 w-full"></div>` : ''}
                                 </div>
-                                <span class="mt-1.5 text-[10px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded-md ${item.isSelected ? 'bg-indigo-600 text-white' : 'text-gray-600 group-hover:bg-gray-100'}">
+                                <span class="mt-1.5 text-[9px] font-bold px-1 py-0.5 rounded ${item.isSelected ? 'bg-indigo-600 text-white' : 'text-gray-600 group-hover:bg-gray-100'}">
                                     ${esc(item.shortLabel)}
                                 </span>
                             </div>
@@ -3170,6 +3249,7 @@
                     }).join('')}
                 </div>
             `;
+            chartEl.scrollLeft = chartEl.scrollWidth;
         }
 
         window.renderDashboard = function() {
@@ -3375,18 +3455,6 @@
             ].join('\n');
         }
 
-        window.downloadHtmlWithEmbeddedUrl = () => {
-            let htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
-            if (googleSheetUrl) {
-                htmlContent = htmlContent.replace(
-                    /const ORIGINAL_SHEET_URL = '[^']*';/,
-                    `const ORIGINAL_SHEET_URL = '${googleSheetUrl.replace(/'/g, "\\'")}';`
-                );
-            }
-            downloadBlob(htmlContent, `parking-system-${todayLocal()}.html`, 'text/html;charset=utf-8;');
-            showToast('ดาวน์โหลดสำเนาแอปพร้อมฝัง URL เรียบร้อย');
-        };
-
         function updateMainUI() {
             renderAnomalyBanner();
             const overstays = parkings.filter(p => calculateDays(p.checkInDate) > (7 + Number(p.extendedDays || 0)));
@@ -3440,6 +3508,29 @@
             'settings': '⚙️ ตั้งค่าระบบ'
         };
 
+        window.openBackendPopupMenu = function() {
+            document.getElementById('backend-menu-popup')?.classList.remove('hidden');
+        };
+
+        window.closeBackendPopupMenu = function() {
+            document.getElementById('backend-menu-popup')?.classList.add('hidden');
+        };
+
+        window.closeBackendLoginModal = function() {
+            document.getElementById('backend-login-modal')?.classList.add('hidden');
+        };
+
+        window.openUserEditModal = function(userId) {
+            const u = appUsers.find(item => item.id === userId);
+            if (!u) return;
+            document.getElementById('edit-user-id').value = u.id;
+            document.getElementById('edit-user-name').value = u.name || '';
+            document.getElementById('edit-user-username').value = u.username || '';
+            document.getElementById('edit-user-password').value = u.password || '';
+            document.getElementById('edit-user-role').value = u.role || 'Admin';
+            document.getElementById('user-edit-modal')?.classList.remove('hidden');
+        };
+
         window.switchTab = function(tabName) {
             const safeTab = BACKEND_MENU_TITLES[tabName] ? tabName : 'list';
             activeBackendTab = safeTab;
@@ -3452,8 +3543,9 @@
             if (activeLabel) activeLabel.innerText = BACKEND_MENU_TITLES[safeTab] || safeTab;
 
             document.querySelectorAll('.backend-tab-btn').forEach(btn => {
-                const isSpan2 = btn.id === 'tab-btn-settings';
-                btn.className = `backend-tab-btn ${isSpan2 ? 'col-span-2 flex items-center justify-between' : 'flex flex-col gap-1'} p-3.5 rounded-2xl border text-left transition bg-white text-gray-700 border-gray-200 hover:bg-gray-50`;
+                const isSpan2 = btn.id === 'tab-btn-settings' || btn.id === 'tab-btn-frontend-link';
+                const baseBg = btn.id === 'tab-btn-frontend-link' ? 'bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100' : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50';
+                btn.className = `backend-tab-btn ${isSpan2 ? 'col-span-2 flex items-center justify-between' : 'flex flex-col gap-1'} p-3.5 rounded-2xl border text-left transition ${baseBg}`;
             });
             const activeBtn = document.getElementById(`tab-btn-${safeTab}`);
             if (activeBtn) {
@@ -3485,23 +3577,101 @@
                         : 'settings-tab-btn py-2.5 px-2 rounded-xl transition text-gray-600 hover:bg-gray-100';
                 }
             });
-            if (pane === 'clone') refreshFrontendLinkInput();
+            if (pane === 'clone') {
+                refreshFrontendLinkInput();
+                const cloneUrlInput = document.getElementById('clone-sheet-url');
+                if (cloneUrlInput && !cloneUrlInput.value.trim() && googleSheetUrl) {
+                    cloneUrlInput.value = googleSheetUrl;
+                }
+            }
             if (pane === 'layout') updateLayoutUI();
         };
 
-        window.openBackendPopupMenu = () => document.getElementById('backend-menu-popup')?.classList.remove('hidden');
-        window.closeBackendPopupMenu = () => document.getElementById('backend-menu-popup')?.classList.add('hidden');
-        window.closeBackendLoginModal = () => document.getElementById('backend-login-modal')?.classList.add('hidden');
-        window.openUserEditModal = (userId) => {
-            const u = appUsers.find(item => item.id === userId);
-            if (!u) return;
-            document.getElementById('edit-user-id').value = u.id;
-            document.getElementById('edit-user-name').value = u.name || '';
-            document.getElementById('edit-user-username').value = u.username || '';
-            document.getElementById('edit-user-password').value = u.password || '';
-            document.getElementById('edit-user-role').value = u.role || 'Admin';
-            document.getElementById('user-edit-modal').classList.remove('hidden');
+        window.downloadHtmlWithEmbeddedUrl = () => {
+            const projectName = (document.getElementById('clone-project-name')?.value || '').trim() || 'ระบบบันทึกรถจอดค้างคืน';
+            const projectSub = (document.getElementById('clone-project-sub')?.value || '').trim() || 'v' + APP_VERSION;
+            const customCloneUrl = (document.getElementById('clone-sheet-url')?.value || '').trim();
+            const targetSheetUrl = customCloneUrl || googleSheetUrl || ORIGINAL_SHEET_URL;
+            const layoutMode = document.querySelector('input[name="clone-layout-mode"]:checked')?.value || 'all';
+
+            if (customCloneUrl && !/^https:\/\/script\.google\.com\//i.test(customCloneUrl)) {
+                showToast('⚠️ รูปแบบ URL ไม่ใช่ลิงก์ Google Apps Script มาตรฐาน แต่ระบบจะฝังค่าตามที่ระบุให้');
+            }
+
+            let layoutsToEmbed = [];
+            if (layoutMode === 'single') {
+                const defaultPins = [];
+                for (let i = 1; i <= 20; i++) {
+                    const x = Number((8 + ((i - 1) / 19) * 84).toFixed(2));
+                    defaultPins.push({ id: `pin-P1-${i}`, name: `P-${i}`, label: `${i}`, x, y: 25, w: 3.6, h: 8.5 });
+                }
+                layoutsToEmbed = [{
+                    id: 'starter-floor-1',
+                    name: 'ผังลานจอดหลัก (แผ่นที่ 1)',
+                    imageUrl: buildFloorSvgDataUrl(`ผังลานจอดรถ ${projectName}`, defaultPins),
+                    pins: defaultPins
+                }];
+            } else {
+                layoutsToEmbed = JSON.parse(JSON.stringify(layouts && layouts.length ? layouts : createDefaultLayouts()));
+            }
+
+            const cloneDoc = document.documentElement.cloneNode(true);
+
+            // อัปเดตชื่อโครงการและป้ายกำกับในตัวสำเนา
+            const titleEl = cloneDoc.querySelector('title');
+            if (titleEl) titleEl.textContent = `${projectName} - ${projectSub} (V${APP_VERSION})`;
+            const mainTitleEl = cloneDoc.querySelector('#app-main-title');
+            if (mainTitleEl) mainTitleEl.textContent = projectName;
+            const badgeEl = cloneDoc.querySelector('#app-project-badge');
+            if (badgeEl) badgeEl.textContent = `${projectSub} • v${APP_VERSION}`;
+
+            // ซ่อนและลบเมนู "ทำสำเนาแอป" ออกจากตัวสำเนาทั้งหมด
+            cloneDoc.querySelector('#settings-tab-clone')?.remove();
+            cloneDoc.querySelector('#settings-pane-clone')?.remove();
+            const tabsGrid = cloneDoc.querySelector('#settings-tabs-grid');
+            if (tabsGrid) {
+                tabsGrid.className = 'bg-white p-1.5 rounded-2xl shadow-sm border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-1 text-xs font-semibold';
+            }
+
+            // ฝัง URL ลงในช่องตั้งค่า Cloud ของตัวสำเนาด้วย
+            const cloneSettingUrlInput = cloneDoc.querySelector('#setting-sheet-url');
+            if (cloneSettingUrlInput) cloneSettingUrlInput.setAttribute('value', targetSheetUrl);
+
+            // ปิดหน้าต่าง Modal และตั้งค่าเริ่มต้นให้อยู่ที่หน้าบ้านเสมอ
+            cloneDoc.querySelector('#backend-menu-popup')?.classList.add('hidden');
+            cloneDoc.querySelector('#backend-login-modal')?.classList.add('hidden');
+            cloneDoc.querySelector('#backend-popup-trigger')?.classList.add('hidden');
+            cloneDoc.querySelector('#backend-logout-wrap')?.classList.add('hidden');
+            cloneDoc.querySelectorAll('.tab-content').forEach(el => {
+                if (el.id === 'view-record') el.classList.remove('hidden');
+                else el.classList.add('hidden');
+            });
+
+            const safeSlug = projectName.replace(/[^a-zA-Z0-9ก-๙]/g, '_').slice(0, 24) || 'cloned_app';
+            const newStoragePrefix = `apw_${safeSlug}_${Date.now().toString().slice(-4)}`;
+
+            let htmlContent = '<!DOCTYPE html>\n' + cloneDoc.outerHTML;
+            htmlContent = htmlContent.replace('const IS_CLONED_APP = false;', 'const IS_CLONED_APP = true;');
+            htmlContent = htmlContent.replace(
+                'const EMBEDDED_INITIAL_LAYOUTS = null;',
+                `const EMBEDDED_INITIAL_LAYOUTS = ${JSON.stringify(layoutsToEmbed)};`
+            );
+            htmlContent = htmlContent.replace(
+                /const APP_STORAGE_PREFIX = '[^']*';/,
+                `const APP_STORAGE_PREFIX = '${newStoragePrefix.replace(/'/g, "\\'")}';`
+            );
+            if (targetSheetUrl) {
+                htmlContent = htmlContent.replace(
+                    /const ORIGINAL_SHEET_URL = '[^']*';/,
+                    `const ORIGINAL_SHEET_URL = '${targetSheetUrl.replace(/'/g, "\\'")}';`
+                );
+            }
+
+            const safeFilename = projectName.replace(/[\\/:*?"<>|\s]+/g, '-') || 'parking-system';
+            downloadBlob(htmlContent, `${safeFilename}-${todayLocal()}.html`, 'text/html;charset=utf-8;');
+            showToast(`ดาวน์โหลดสำเนา "${projectName}" พร้อมฝัง Web App URL เรียบร้อย!`);
         };
+
         window.openChangeMyPasswordModal = () => {
             const target = currentLoggedUser || appUsers[0];
             if (target) window.openUserEditModal(target.id);
@@ -3519,6 +3689,17 @@
             }
             currentAppMode = mode;
             const isFront = mode === 'frontend';
+            const btnFront = document.getElementById('mode-frontend');
+            const btnBack = document.getElementById('mode-backend');
+            if (btnFront && btnBack) {
+                btnFront.className = isFront
+                    ? 'px-3 py-2 rounded-lg transition flex items-center gap-1.5 bg-blue-600 text-white shadow-sm'
+                    : 'px-3 py-2 rounded-lg transition flex items-center gap-1.5 bg-white text-gray-700 hover:bg-gray-200';
+                btnBack.className = !isFront
+                    ? 'px-3 py-2 rounded-lg transition flex items-center gap-1.5 bg-purple-600 text-white shadow-sm'
+                    : 'px-3 py-2 rounded-lg transition flex items-center gap-1.5 bg-white text-gray-700 hover:bg-gray-200';
+            }
+
             document.getElementById('backend-popup-trigger')?.classList.toggle('hidden', isFront);
             document.getElementById('backend-logout-wrap')?.classList.toggle('hidden', isFront);
             window.closeBackendPopupMenu();
@@ -3527,6 +3708,8 @@
                 document.getElementById('view-record')?.classList.remove('hidden');
                 updateLayoutUI();
             } else {
+                const lbl = document.getElementById('current-logged-user');
+                if (lbl && currentLoggedUser) lbl.innerText = `${currentLoggedUser.name} (${currentLoggedUser.role})`;
                 window.switchTab(activeBackendTab || 'list');
             }
         };
@@ -3543,7 +3726,9 @@
             }
             currentLoggedUser = found;
             window.closeBackendLoginModal();
+            document.getElementById('login-password').value = '';
             window.switchMode('backend');
+            window.openBackendPopupMenu();
             showToast(`ยินดีต้อนรับ ${found.name}`);
         };
 
@@ -3749,6 +3934,10 @@
             autoSaveData('checkOut');
             updateMainUI();
             updateLayoutUI();
+            const currentSpotInput = document.getElementById('input-spot')?.value;
+            if (currentSpotInput && normSpotKey(currentSpotInput) === normSpotKey(target.spot)) {
+                window.clearDraftForm(false);
+            }
             showToast(`นำรถช่อง ${target.spot} ออกเรียบร้อย`);
         };
 
@@ -4540,14 +4729,7 @@
 
         window.moveCurrentLayoutZone = function(direction) {
             const idx = layouts.findIndex(l => l.id === currentSettingsLayoutId);
-            const targetIdx = idx + direction;
-            if (idx === -1 || targetIdx < 0 || targetIdx >= layouts.length) return;
-            const temp = layouts[idx];
-            layouts[idx] = layouts[targetIdx];
-            layouts[targetIdx] = temp;
-            autoSaveData('reorderLayouts');
-            updateLayoutUI();
-            showToast(`ย้ายลำดับผัง "${temp.name}" เรียบร้อย`);
+            window.moveLayoutByIndex(idx, direction);
         };
 
         window.renameCurrentLayoutZone = async function() {
@@ -4725,6 +4907,11 @@
             updateLayoutUI();
             updateMainUI();
             refreshFrontendLinkInput();
+
+            const restoredSpot = document.getElementById('input-spot')?.value;
+            if (restoredSpot) {
+                window.loadExistingSpotOccupant(restoredSpot);
+            }
 
             window.startAutoSyncTimer();
             window.syncFromGoogleSheets(false);
