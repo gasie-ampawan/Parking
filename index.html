@@ -1435,6 +1435,9 @@
         let autoSyncIntervalSec = 10;
         let autoSyncTimer = null;
         let isSyncingNow = false;
+        let lastLocalSaveAt = 0;
+        let cloudPushTimer = null;
+        let localSaveTimer = null;
         let lastSyncedUpdatedAt = '';
         let pinDisplayStyle = 'compact';
         let currentMapZoom = 1;
@@ -1443,6 +1446,7 @@
         let html5QrcodeScanner = null;
         let currentScanTargetId = 'input-house';
         let activeDragState = null;
+        let isQrProcessing = false;
 
         // ================= ยูทิลิตี้พื้นฐานและตรวจสอบรูปแบบข้อมูล =================
         function esc(s) {
@@ -1537,7 +1541,6 @@
             showToast('ดาวน์โหลดไฟล์ CSV เรียบร้อย');
         }
 
-        // รองรับการกด Enter ใน Prompt Dialog และทำความสะอาด Event Listener ทุกครั้ง
         window.customDialog = function(options = {}) {
             return new Promise((resolve) => {
                 const modal = document.getElementById('custom-dialog');
@@ -1559,6 +1562,7 @@
                     input.classList.add('hidden');
                     input.value = '';
                 }
+
                 btnCancel.classList.toggle('hidden', !isConfirm);
 
                 const cleanup = () => {
@@ -1568,37 +1572,38 @@
                     input.onkeydown = null;
                 };
 
-                const confirmAction = () => {
-                    const val = isPrompt ? input.value : true;
+                btnOk.onclick = () => {
+                    const val = input.value;
                     cleanup();
-                    resolve(val);
+                    resolve(isPrompt ? val : true);
                 };
 
-                const cancelAction = () => {
+                btnCancel.onclick = () => {
                     cleanup();
                     resolve(false);
                 };
 
-                btnOk.onclick = confirmAction;
-                btnCancel.onclick = cancelAction;
                 if (isPrompt) {
-                    input.onkeydown = (evt) => {
-                        if (evt.key === 'Enter') {
-                            evt.preventDefault();
-                            confirmAction();
-                        } else if (evt.key === 'Escape') {
-                            cancelAction();
+                    input.onkeydown = (e) => {
+                        if (e.key === 'Enter') {
+                            e.preventDefault();
+                            btnOk.click();
                         }
                     };
                 }
 
                 modal.classList.remove('hidden');
-                if (isPrompt) setTimeout(() => input.focus(), 50);
+                if (isPrompt) {
+                    setTimeout(() => input.focus(), 50);
+                }
             });
         };
 
-        // ================= การจัดการข้อมูลและการบันทึก (Data Persistence + Error Handling) =================
+        // ================= การจัดการข้อมูลและการบันทึก =================
         function buildFullStatePayload() {
+            if (Array.isArray(historyLogs) && historyLogs.length > 500) {
+                historyLogs = historyLogs.slice(0, 500);
+            }
             return {
                 parkings,
                 historyLogs,
@@ -1624,17 +1629,33 @@
                 return true;
             } catch (err) {
                 console.error('LocalStorage save failed:', err);
-                showToast('⚠️ บันทึกลงหน่วยความจำเบราว์เซอร์ไม่ได้ (พื้นที่อาจเต็ม)');
-                return false;
+                try {
+                    historyLogs = historyLogs.slice(0, 100);
+                    const compactPayload = buildFullStatePayload();
+                    localStorage.setItem(sk('state_v3'), JSON.stringify(compactPayload));
+                    showToast('⚠️ หน่วยความจำใกล้เต็ม ระบบบีบอัดประวัติอัตโนมัติแล้ว');
+                    return true;
+                } catch (err2) {
+                    showToast('⚠️ พื้นที่เบราว์เซอร์เต็ม แนะนำให้กด Backup JSON และล้างข้อมูลเก่า');
+                    return false;
+                }
             }
         }
 
         async function pushToCloudNow(actionLabel = 'update') {
+            if (isSyncingNow) {
+                if (cloudPushTimer) clearTimeout(cloudPushTimer);
+                cloudPushTimer = setTimeout(() => pushToCloudNow(actionLabel), 1500);
+                return;
+            }
+
             const payload = buildFullStatePayload();
             lastSyncedUpdatedAt = payload.updatedAt;
+            lastLocalSaveAt = Date.now();
             saveLocalOnly();
 
             if (!googleSheetUrl) return;
+            isSyncingNow = true;
             try {
                 const statusEl = document.getElementById('sync-status');
                 if (statusEl) statusEl.innerText = '☁️ กำลังซิงค์ข้อมูลขึ้น Cloud...';
@@ -1660,16 +1681,31 @@
                 console.warn('Cloud push error:', err);
                 const statusEl = document.getElementById('sync-status');
                 if (statusEl) statusEl.innerText = '⚠️ ซิงค์ Cloud ไม่สำเร็จ • เก็บข้อมูลในเครื่องแล้ว';
+            } finally {
+                isSyncingNow = false;
             }
         }
 
         function autoSaveData(actionLabel = 'update') {
+            lastLocalSaveAt = Date.now();
             saveLocalOnly();
-            pushToCloudNow(actionLabel);
+            if (cloudPushTimer) clearTimeout(cloudPushTimer);
+            cloudPushTimer = setTimeout(() => {
+                pushToCloudNow(actionLabel);
+            }, 800);
         }
+
+        window.addEventListener('beforeunload', () => {
+            if (cloudPushTimer) {
+                clearTimeout(cloudPushTimer);
+                saveLocalOnly();
+            }
+        });
 
         window.syncFromGoogleSheets = async function(manual = false) {
             if (!googleSheetUrl || isSyncingNow) return;
+            if (!manual && (Date.now() - lastLocalSaveAt < 8000)) return;
+
             isSyncingNow = true;
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), 12000);
@@ -1749,7 +1785,7 @@
                 : 'ปิดการดึงข้อมูลอัตโนมัติตามเวลา');
         };
 
-        // ================= ระบบฐานข้อมูล QR Code Mapping (รวมไว้จุดเดียว) =================
+        // ================= ระบบฐานข้อมูล QR Code Mapping =================
         window.resolveQrToHouseNumber = function(scannedText) {
             const raw = String(scannedText ?? '').trim();
             if (!raw) return '';
@@ -2006,7 +2042,7 @@
             `).join('');
         };
 
-        // ================= ระบบค่าส่วนกลาง (รวม importFeeFile เพียงอันเดียวและแก้ยอดรวมซ้ำ) =================
+        // ================= ระบบค่าส่วนกลาง =================
         window.handleSaveFeeRecord = function(e) {
             e.preventDefault();
             const editId = document.getElementById('fee-edit-id').value;
@@ -2763,7 +2799,7 @@
             }
         };
 
-        window.handleSave = function(e) {
+        window.handleSave = async function(e) {
             e.preventDefault();
             const spot = document.getElementById('input-spot').value.trim();
             const house = normalizeHouse(document.getElementById('input-house').value);
@@ -2772,6 +2808,31 @@
             const checkInDate = document.getElementById('input-date').value || todayLocal();
             const recorder = document.getElementById('input-recorder').value.trim();
 
+            const warnBox = document.getElementById('record-warning-box');
+            if (warnBox && !warnBox.classList.contains('hidden') && warnBox.innerText.trim() !== '') {
+                const proceed = await window.customDialog({
+                    type: 'confirm',
+                    title: '⚠️ พบข้อมูลแจ้งเตือนความผิดปกติ',
+                    message: `${warnBox.innerText.trim()}\n\nคุณต้องการยืนยันบันทึกข้อมูลรถคันนี้ใช่หรือไม่?`
+                });
+                if (!proceed) return;
+            }
+
+            const dupPlateCar = parkings.find(p =>
+                normPlate(p.plate) === normPlate(plate) &&
+                String(p.spot).toLowerCase() !== spot.toLowerCase()
+            );
+            if (dupPlateCar) {
+                const moveCar = await window.customDialog({
+                    type: 'confirm',
+                    title: '🚗 พบทะเบียนรถนี้จอดอยู่ที่ช่องอื่น',
+                    message: `ทะเบียน "${plate}" กำลังจอดอยู่ที่ช่อง ${dupPlateCar.spot}\nต้องการนำรถออกจากช่องเดิมและย้ายมาช่อง ${spot} หรือไม่?`
+                });
+                if (moveCar) {
+                    parkings = parkings.filter(p => p.id !== dupPlateCar.id);
+                }
+            }
+
             captureStateSnapshot('บันทึกรถจอด', `${spot} (${plate})`);
             const existingIdx = parkings.findIndex(p => String(p.spot).toLowerCase() === spot.toLowerCase());
             const recordObj = {
@@ -2779,11 +2840,15 @@
                 spot, houseNumber: house, sticker, plate, checkInDate, recorder,
                 timestamp: new Date().toISOString(),
                 extendedDays: existingIdx !== -1 ? (parkings[existingIdx].extendedDays || 0) : 0,
-                isClamped: existingIdx !== -1 ? !!parkings[existingIdx].isClamped : false
+                isClamped: existingIdx !== -1 ? !!parkings[existingIdx].isClamped : false,
+                clampFine: existingIdx !== -1 ? (parkings[existingIdx].clampFine || 0) : 0,
+                clampNote: existingIdx !== -1 ? (parkings[existingIdx].clampNote || '') : ''
             };
 
             if (existingIdx !== -1) parkings[existingIdx] = recordObj;
             else parkings.unshift(recordObj);
+
+            historyLogs.unshift({ ...recordObj, logId: 'log-' + Date.now() });
 
             autoSaveData('checkIn');
             updateMainUI();
@@ -2792,15 +2857,18 @@
             showToast(`บันทึกรถช่อง ${spot} (${plate}) เรียบร้อย!`);
         };
 
-        function buildParkingCardHtml(p) {
+        function buildParkingCardHtml(p, anomalyMap = null) {
             const days = calculateDays(p.checkInDate);
             const allowedDays = 7 + Number(p.extendedDays || 0);
+            const isOver = days > allowedDays;
             const expiryDate = calculateExpiryDate(p.checkInDate, p.extendedDays);
-            const anomalyEntry = analyzeParkingAnomalies().find(a => a.parking.id === p.id);
+            const anomalyEntry = anomalyMap
+                ? anomalyMap.get(p.id)
+                : analyzeParkingAnomalies().find(a => a.parking.id === p.id);
             const primaryTheme = anomalyEntry ? getAnomalyTheme(anomalyEntry.reasons[0]) : null;
 
             return `
-                <div class="rounded-2xl shadow-sm border-2 ${primaryTheme ? primaryTheme.cardBorder : 'border-gray-200 bg-white'} p-3.5 space-y-2 text-xs transition">
+                <div class="rounded-2xl shadow-sm border-2 ${primaryTheme ? primaryTheme.cardBorder : (isOver ? 'border-red-300 bg-red-50/30' : 'border-gray-200 bg-white')} p-3.5 space-y-2 text-xs transition">
                     ${anomalyEntry ? `
                         <div class="rounded-xl px-3 py-1.5 font-extrabold text-[11px] flex flex-wrap items-center justify-between gap-1.5 ${primaryTheme.stripeBg}">
                             <span>${primaryTheme.icon} ผิดปกติ: ${esc(primaryTheme.label)}</span>
@@ -2814,15 +2882,24 @@
                             <span class="bg-gray-100 px-2 py-0.5 rounded-lg font-semibold">🏠 ${esc(p.houseNumber || '-')}</span>
                             <span class="bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-lg font-semibold">🏷️ ${esc(p.sticker || '-')}</span>
                         </div>
-                        <span class="px-2.5 py-1 rounded-xl font-extrabold bg-blue-100 text-blue-800">⏱️ วันที่ ${days} / ${allowedDays} วัน</span>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            ${p.isClamped ? `<span class="px-2.5 py-1 rounded-xl font-extrabold bg-red-600 text-white">🚨 ล็อกล้อแล้ว (ปรับ ${Number(p.clampFine || 500).toLocaleString()}฿)</span>` : ''}
+                            <span class="px-2.5 py-1 rounded-xl font-extrabold ${isOver ? 'bg-red-100 text-red-800' : 'bg-blue-100 text-blue-800'}">⏱️ วันที่ ${days} / ${allowedDays} วัน</span>
+                        </div>
                     </div>
                     <div class="flex flex-wrap justify-between items-center gap-2 pt-1 border-t border-gray-100 text-[11px] text-gray-500">
                         <span>เริ่ม ${formatDateThai(p.checkInDate)} • ครบกำหนด ${formatDateThai(expiryDate)} • ผู้บันทึก: ${esc(p.recorder || '-')}</span>
-                        <button type="button" onclick="window.checkoutCar('${p.id}')" class="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3 py-1 rounded-lg">นำรถออก</button>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="window.openEditParkingModal('${p.id}')" class="bg-blue-100 hover:bg-blue-200 text-blue-900 font-bold px-2.5 py-1 rounded-lg transition">✏️ แก้ไข</button>
+                            <button type="button" onclick="window.openExtensionModal('${p.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-lg transition">🗓️ ขยายเวลาจอด</button>
+                            <button type="button" onclick="window.openClampModal('${p.id}')" class="bg-red-100 hover:bg-red-200 text-red-800 font-bold px-2.5 py-1 rounded-lg transition">🚨 ล็อกล้อ</button>
+                            <button type="button" onclick="window.checkoutCar('${p.id}')" class="bg-gray-800 hover:bg-gray-900 text-white font-bold px-3 py-1 rounded-lg transition">นำรถออก</button>
+                        </div>
                     </div>
                 </div>
             `;
         }
+
         window.setDashRange = function(r) { dashRange = r; window.renderDashboard(); };
 
         function getRecordsForSelectedDate(selectedDateStr) {
@@ -3236,6 +3313,7 @@
                 "}"
             ].join('\n');
         }
+
         window.downloadHtmlWithEmbeddedUrl = () => {
             let htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
             if (googleSheetUrl) {
@@ -3260,24 +3338,31 @@
             setText('nav-count-fees', feeRecords.length);
             setText('nav-count-qr-db', qrDatabase.length);
 
+            const anomalyMap = new Map(analyzeParkingAnomalies().map(a => [a.parking.id, a]));
+
             const listEl = document.getElementById('parking-list-container');
             if (listEl) {
                 listEl.innerHTML = parkings.length
-                    ? parkings.map(buildParkingCardHtml).join('')
+                    ? parkings.map(p => buildParkingCardHtml(p, anomalyMap)).join('')
                     : `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs border border-gray-200">ยังไม่มีรายการรถจอดค้างคืนในขณะนี้</div>`;
             }
 
             const overEl = document.getElementById('overstay-list-container');
             if (overEl) {
                 overEl.innerHTML = overstays.length
-                    ? overstays.map(buildParkingCardHtml).join('')
+                    ? overstays.map(p => buildParkingCardHtml(p, anomalyMap)).join('')
                     : `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs border border-gray-200">ไม่มีรถจอดเกิน 7 วัน</div>`;
             }
 
-            window.renderFeeTab();
-            window.renderQrList();
-            renderUsersTable();
-            renderUndoSnapshots();
+            if (currentAppMode === 'backend') {
+                if (activeBackendTab === 'overstay') renderAdvanceNotices();
+                if (activeBackendTab === 'sticker') window.renderStickerList();
+                if (activeBackendTab === 'fees') window.renderFeeTab();
+                if (activeBackendTab === 'qr-db') window.renderQrList();
+                if (activeBackendTab === 'users') renderUsersTable();
+                if (activeBackendTab === 'settings') renderUndoSnapshots();
+            }
+            updateStickerDatalist();
         }
 
         // ================= Mode, Auth & Users =================
@@ -3317,6 +3402,7 @@
 
             if (safeTab === 'dashboard') window.renderDashboard();
             if (safeTab === 'users') renderUsersTable();
+            if (safeTab === 'overstay') renderAdvanceNotices();
             if (safeTab === 'sticker') window.renderStickerList();
             if (safeTab === 'fees') window.renderFeeTab();
             if (safeTab === 'qr-db') window.renderQrList();
@@ -3419,43 +3505,151 @@
                         <td class="p-3 font-mono font-bold text-blue-700">${esc(u.username)}</td>
                         <td class="p-3 font-mono text-gray-600">${esc(u.password)}</td>
                         <td class="p-3"><span class="px-2.5 py-1 rounded-full font-bold text-[11px] ${roleBadgeClass}">${esc(u.role)}</span></td>
-                        <td class="p-3 text-center">
+                        <td class="p-3 text-center space-x-1">
                             <button type="button" onclick="window.openUserEditModal('${u.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-lg transition">🔑 แก้ไข/เปลี่ยนรหัส</button>
+                            ${appUsers.length > 1 ? `
+                                <button type="button" onclick="window.deleteUser('${u.id}')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1 rounded-lg transition">🗑️ ลบ</button>
+                            ` : ''}
                         </td>
                     </tr>
                 `;
             }).join('');
         }
 
-        function renderUndoSnapshots() {
-            const box = document.getElementById('undo-snapshots-container');
-            const topCount = document.getElementById('count-undo-top');
-            if (topCount) topCount.innerText = String(undoSnapshots.length);
-            if (!box) return;
-            if (!undoSnapshots.length) {
-                box.innerHTML = `<p class="text-xs text-gray-400 text-center py-2">ยังไม่มีจุดสำรองข้อมูลย้อนกลับ</p>`;
-                return;
-            }
-            box.innerHTML = undoSnapshots.map(snap => `
-                <div class="p-2.5 bg-amber-50/70 border border-amber-200 rounded-xl flex justify-between items-center gap-2 text-xs">
-                    <div>
-                        <span class="font-bold text-amber-950">${esc(snap.label)}</span>
-                        <span class="text-gray-600 block text-[11px]">${esc(snap.detail || '-')} • ${formatDateThai(snap.timestamp)}</span>
-                    </div>
-                </div>
-            `).join('');
-        }
+        window.handleAddUserInline = function(e) {
+            e.preventDefault();
+            const nameEl = document.getElementById('new-user-displayname');
+            const userEl = document.getElementById('new-user-username');
+            const passEl = document.getElementById('new-user-password');
+            const roleEl = document.getElementById('new-user-role');
 
-        function captureStateSnapshot(label, detail = '') {
+            const name = (nameEl?.value || '').trim();
+            const username = (userEl?.value || '').trim();
+            const password = (passEl?.value || '').trim();
+            const role = roleEl?.value || 'เจ้าหน้าที่ รปภ.';
+
+            if (!name || !username || !password) {
+                return window.customDialog({ type: 'alert', title: 'ข้อมูลไม่ครบ', message: 'กรุณากรอกชื่อ, Username และรหัสผ่านให้ครบถ้วน' });
+            }
+
+            if (appUsers.some(u => String(u.username || '').toLowerCase() === username.toLowerCase())) {
+                return window.customDialog({ type: 'alert', title: 'ชื่อผู้ใช้นี้ซ้ำ', message: `มีชื่อผู้ใช้ "${username}" อยู่ในระบบแล้ว กรุณาใช้ชื่ออื่น` });
+            }
+
+            captureStateSnapshot('เพิ่มผู้ใช้งานใหม่', `${name} (${username})`);
+            appUsers.push({
+                id: 'u-' + Date.now(),
+                name,
+                username,
+                password,
+                role
+            });
+
+            try { localStorage.setItem(sk('users_local_lock'), 'true'); } catch (err) {}
+            autoSaveData('addUser');
+            renderUsersTable();
+
+            if (nameEl) nameEl.value = '';
+            if (userEl) userEl.value = '';
+            if (passEl) passEl.value = '';
+            showToast(`เพิ่มผู้ใช้งาน "${name}" (${role}) เรียบร้อยแล้ว!`);
+        };
+
+        window.saveUserFromModal = function(e) {
+            e.preventDefault();
+            const id = document.getElementById('edit-user-id').value;
+            const name = document.getElementById('edit-user-name').value.trim();
+            const username = document.getElementById('edit-user-username').value.trim();
+            const password = document.getElementById('edit-user-password').value.trim();
+            const role = document.getElementById('edit-user-role').value;
+
+            if (!name || !username || !password) {
+                return window.customDialog({ type: 'alert', title: 'ข้อมูลไม่ครบ', message: 'กรุณากรอกข้อมูลและรหัสผ่านให้ครบถ้วน' });
+            }
+
+            const duplicate = appUsers.find(u => u.id !== id && String(u.username || '').toLowerCase() === username.toLowerCase());
+            if (duplicate) {
+                return window.customDialog({ type: 'alert', title: 'Username ซ้ำ', message: 'มีชื่อผู้ใช้งานนี้ในระบบแล้ว' });
+            }
+
+            const idx = appUsers.findIndex(u => u.id === id);
+            if (idx !== -1) {
+                captureStateSnapshot('แก้ไขข้อมูลผู้ใช้งาน', `${name} (${username})`);
+                appUsers[idx] = { ...appUsers[idx], name, username, password, role };
+                if (currentLoggedUser && currentLoggedUser.id === id) {
+                    currentLoggedUser = appUsers[idx];
+                    try { localStorage.setItem(sk('logged_user_v3'), JSON.stringify(currentLoggedUser)); } catch (err) {}
+                    const lbl = document.getElementById('current-logged-user');
+                    if (lbl) lbl.innerText = `${currentLoggedUser.name} (${currentLoggedUser.role})`;
+                }
+            }
+
+            try { localStorage.setItem(sk('users_local_lock'), 'true'); } catch (err) {}
+            autoSaveData('updateUserPassword');
+            renderUsersTable();
+            window.closeUserEditModal();
+            showToast(`บันทึกข้อมูลและรหัสผ่านของ "${username}" เรียบร้อยแล้ว!`);
+        };
+
+        window.deleteUser = async function(userId) {
+            const target = appUsers.find(u => u.id === userId);
+            if (!target) return;
+            if (appUsers.length <= 1) {
+                return window.customDialog({ type: 'alert', title: 'ไม่สามารถลบได้', message: 'ต้องมีผู้ดูแลระบบอย่างน้อย 1 บัญชี' });
+            }
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: 'ยืนยันการลบผู้ใช้งาน',
+                message: `ต้องการลบบัญชี "${target.name} (${target.username})" ใช่หรือไม่?`
+            });
+            if (!ok) return;
+            captureStateSnapshot('ลบผู้ใช้งาน', `${target.name} (${target.username})`);
+            appUsers = appUsers.filter(u => u.id !== userId);
+            try { localStorage.setItem(sk('users_local_lock'), 'true'); } catch (err) {}
+            autoSaveData('deleteUser');
+            renderUsersTable();
+            showToast('ลบผู้ใช้งานเรียบร้อย');
+        };
+
+        function captureStateSnapshot(label, detail) {
+            const lightweightData = {
+                parkings,
+                stickerRecords,
+                advanceNotices,
+                feeRecords,
+                qrDatabase,
+                appUsers
+            };
             undoSnapshots.unshift({
                 id: 'snap-' + Date.now(),
                 timestamp: new Date().toISOString(),
                 label,
                 detail,
-                data: JSON.parse(JSON.stringify(buildFullStatePayload()))
+                data: JSON.parse(JSON.stringify(lightweightData))
             });
-            if (undoSnapshots.length > 15) undoSnapshots.pop();
-            renderUndoSnapshots();
+            if (undoSnapshots.length > 8) undoSnapshots.pop();
+            const topCount = document.getElementById('count-undo-top');
+            if (topCount) topCount.innerText = String(undoSnapshots.length);
+            if (activeBackendTab === 'settings') renderUndoSnapshots();
+        }
+
+        function renderUndoSnapshots() {
+            const container = document.getElementById('undo-snapshots-container');
+            if (!container) return;
+            if (!undoSnapshots.length) {
+                container.innerHTML = `<div class="text-center text-gray-400 text-xs py-3">ยังไม่มีประวัติจุดสำรองย้อนกลับในเซสชันนี้</div>`;
+                return;
+            }
+            container.innerHTML = undoSnapshots.map((snap, idx) => `
+                <div class="p-2.5 bg-amber-50/60 border border-amber-200 rounded-xl flex justify-between items-center gap-2 text-xs">
+                    <div>
+                        <span class="font-bold text-amber-950">#${idx + 1} ${esc(snap.label)}</span>
+                        <span class="text-gray-600 ml-1">(${esc(snap.detail || '-')})</span>
+                        <span class="block text-[10px] text-gray-500">${new Date(snap.timestamp).toLocaleTimeString('th-TH')}</span>
+                    </div>
+                    <button type="button" onclick="window.undoLastAction()" class="bg-amber-500 hover:bg-amber-600 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]">↩️ ย้อนกลับ</button>
+                </div>
+            `).join('');
         }
 
         window.createManualSnapshot = function() {
@@ -3495,6 +3689,88 @@
             updateMainUI();
             updateLayoutUI();
             showToast(`นำรถช่อง ${target.spot} ออกเรียบร้อย`);
+        };
+
+        window.openEditParkingModal = function(id) {
+            const p = parkings.find(item => item.id === id);
+            if (!p) return;
+            document.getElementById('edit-pk-id').value = p.id;
+            document.getElementById('edit-pk-spot').value = p.spot || '';
+            document.getElementById('edit-pk-house').value = p.houseNumber || '';
+            document.getElementById('edit-pk-plate').value = p.plate || '';
+            document.getElementById('edit-pk-sticker').value = p.sticker || '';
+            document.getElementById('edit-pk-date').value = p.checkInDate || todayLocal();
+            document.getElementById('edit-pk-recorder').value = p.recorder || '';
+            document.getElementById('edit-parking-modal').classList.remove('hidden');
+        };
+        window.closeEditParkingModal = () => document.getElementById('edit-parking-modal')?.classList.add('hidden');
+        window.saveEditParking = function() {
+            const id = document.getElementById('edit-pk-id').value;
+            const idx = parkings.findIndex(p => p.id === id);
+            if (idx === -1) return;
+            captureStateSnapshot('แก้ไขข้อมูลรถจอด', parkings[idx].spot);
+            parkings[idx] = {
+                ...parkings[idx],
+                spot: document.getElementById('edit-pk-spot').value.trim(),
+                houseNumber: normalizeHouse(document.getElementById('edit-pk-house').value),
+                plate: document.getElementById('edit-pk-plate').value.trim(),
+                sticker: document.getElementById('edit-pk-sticker').value.trim(),
+                checkInDate: document.getElementById('edit-pk-date').value,
+                recorder: document.getElementById('edit-pk-recorder').value.trim()
+            };
+            autoSaveData('editParking');
+            window.closeEditParkingModal();
+            updateMainUI();
+            updateLayoutUI();
+            showToast('บันทึกการแก้ไขเรียบร้อย');
+        };
+
+        window.openExtensionModal = function(id) {
+            const p = parkings.find(item => item.id === id);
+            if (!p) return;
+            document.getElementById('ext-parking-id').value = p.id;
+            document.getElementById('ext-days').value = p.extendedDays || 3;
+            document.getElementById('ext-note').value = p.extensionNote || '';
+            document.getElementById('extension-modal').classList.remove('hidden');
+        };
+        window.closeExtensionModal = () => document.getElementById('extension-modal')?.classList.add('hidden');
+        window.saveExtension = function() {
+            const id = document.getElementById('ext-parking-id').value;
+            const p = parkings.find(item => item.id === id);
+            if (!p) return;
+            captureStateSnapshot('ขยายเวลาจอด', p.spot);
+            p.extendedDays = Number(document.getElementById('ext-days').value || 0);
+            p.extensionNote = document.getElementById('ext-note').value.trim();
+            autoSaveData('extendParking');
+            window.closeExtensionModal();
+            updateMainUI();
+            showToast('บันทึกขยายเวลาจอดเรียบร้อย');
+        };
+
+        window.openClampModal = function(id) {
+            const p = parkings.find(item => item.id === id);
+            if (!p) return;
+            document.getElementById('clamp-parking-id').value = p.id;
+            document.getElementById('clamp-modal-info').innerText = `ช่องจอด ${p.spot} • ทะเบียน ${p.plate} (ห้อง ${p.houseNumber || '-'})`;
+            document.getElementById('clamp-datetime').value = new Date().toISOString().slice(0, 16);
+            document.getElementById('clamp-fine').value = p.clampFine || 500;
+            document.getElementById('clamp-note').value = p.clampNote || '';
+            document.getElementById('clamp-modal').classList.remove('hidden');
+        };
+        window.closeClampModal = () => document.getElementById('clamp-modal')?.classList.add('hidden');
+        window.confirmClampCar = function() {
+            const id = document.getElementById('clamp-parking-id').value;
+            const p = parkings.find(item => item.id === id);
+            if (!p) return;
+            captureStateSnapshot('ล็อกล้อรถยนต์', `${p.spot} (${p.plate})`);
+            p.isClamped = true;
+            p.clampAt = document.getElementById('clamp-datetime').value;
+            p.clampFine = Number(document.getElementById('clamp-fine').value || 500);
+            p.clampNote = document.getElementById('clamp-note').value.trim();
+            autoSaveData('clampCar');
+            window.closeClampModal();
+            updateMainUI();
+            showToast(`บันทึกการล็อกล้อรถ ${p.plate} เรียบร้อย`);
         };
 
         window.saveDraftForm = function() {
@@ -3570,6 +3846,7 @@
 
         window.startScan = function(targetId) {
             currentScanTargetId = targetId || 'input-house';
+            isQrProcessing = false;
             const modal = document.getElementById('qr-modal');
             if (modal) modal.classList.remove('hidden');
             if (typeof Html5Qrcode !== 'undefined') {
@@ -3578,6 +3855,8 @@
                     { facingMode: 'environment' },
                     { fps: 10, qrbox: { width: 240, height: 240 } },
                     (decodedText) => {
+                        if (isQrProcessing) return;
+                        isQrProcessing = true;
                         let finalValue = String(decodedText || '').trim();
                         if (currentScanTargetId === 'input-house' || currentScanTargetId === 'sticker-house-select') {
                             finalValue = window.resolveQrToHouseNumber(decodedText);
@@ -3592,6 +3871,7 @@
                     },
                     () => {}
                 ).catch(() => {
+                    isQrProcessing = false;
                     window.stopScan();
                     window.customDialog({ type: 'alert', title: 'ไม่สามารถเปิดกล้องได้', message: 'กรุณาอนุญาตการเข้าถึงกล้องถ่ายรูปของเบราว์เซอร์' });
                 });
@@ -3599,6 +3879,7 @@
         };
 
         window.stopScan = function() {
+            isQrProcessing = false;
             const modal = document.getElementById('qr-modal');
             if (modal) modal.classList.add('hidden');
             if (html5QrcodeScanner) {
@@ -3607,30 +3888,10 @@
             }
         };
 
-        function initHouseNumberOptions() {
-            const list = [];
-            const prefix = houseConfig.prefix || '62/';
-            const start = Math.max(1, Number(houseConfig.start || 1));
-            const end = Math.max(start, Number(houseConfig.end || 1578));
-            const exSet = new Set(
-                String(houseConfig.exclude ?? '13')
-                    .split(',')
-                    .map(x => Number(String(x).trim()))
-                    .filter(n => Number.isInteger(n) && n > 0)
-            );
-
-            for (let i = start; i <= end; i++) {
-                if (exSet.has(i)) continue;
-                list.push(`${prefix}${String(i).padStart(4, '0')}`);
-            }
-
-            allHouseOptions = list;
-            const dl = document.getElementById('house-Numbers-datalist');
-            if (dl) dl.innerHTML = list.map(h => `<option value="${esc(h)}"></option>`).join('');
-
-            const sel = document.getElementById('sticker-house-select');
-            if (sel) {
-                sel.innerHTML = `<option value="">-- ไม่ระบุบ้านเลขที่ --</option>` + list.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+        function updateStickerDatalist() {
+            const dl = document.getElementById('sticker-Numbers-datalist');
+            if (dl) {
+                dl.innerHTML = stickerRecords.map(s => `<option value="${esc(s.stickerNumber)}">${esc(s.houseNumber)} • ${esc(s.plate)}</option>`).join('');
             }
         }
 
@@ -3645,46 +3906,745 @@
             autoSaveData('saveHouseConfig');
             showToast('บันทึกการตั้งค่าบ้านเลขที่เรียบร้อย');
         };
-        window.syncAdvDateFromDays = () => {};
-        window.syncAdvDaysFromDate = () => {};
-        window.saveAdvanceNotice = (e) => { e.preventDefault(); showToast('บันทึกการแจ้งจอดล่วงหน้าเรียบร้อย'); };
-        window.exportAdvanceNoticesCSV = () => downloadCSV(csvRow(['บ้านเลขที่', 'ทะเบียนรถ']), `advance-${todayLocal()}.csv`);
-        window.exportOverstayAndAdvanceCSV = () => window.exportData('overstay');
-        window.handleSaveSticker = (e) => { e.preventDefault(); showToast('บันทึกสติกเกอร์เรียบร้อย'); };
-        window.exportStickersCSV = () => downloadCSV(csvRow(['เลขสติกเกอร์', 'บ้านเลขที่']), `stickers-${todayLocal()}.csv`);
-        window.importStickerFile = () => showToast('อัปเดตตัวนำเข้าสติกเกอร์แล้ว');
-        window.downloadStickerTemplate = () => downloadCSV(csvRow(['เลขสติกเกอร์', 'บ้านเลขที่']), 'sticker-template.csv');
-        window.clearAllStickerData = async () => { stickerRecords = []; autoSaveData('clearStickers'); updateMainUI(); };
-        window.renderStickerList = () => {};
-        window.handleSearch = () => {};
-        window.clearSearch = () => {};
 
-        function initApp() {
-            document.getElementById('input-date').value = todayLocal();
-            document.getElementById('adv-start').value = todayLocal();
-            document.getElementById('sticker-date-input').value = todayLocal();
-            document.getElementById('dash-date-picker').value = todayLocal();
+        // ================= ระบบแจ้งขอจอดล่วงหน้า =================
+        window.syncAdvDateFromDays = function() {
+            const startVal = document.getElementById('adv-start')?.value || todayLocal();
+            const days = Math.max(1, Number(document.getElementById('adv-days')?.value || 14));
+            const d = parseLocalDate(startVal);
+            if (d) {
+                d.setDate(d.getDate() + days - 1);
+                const endEl = document.getElementById('adv-end');
+                if (endEl) endEl.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            }
+        };
 
-            // โหลด Google Apps Script Web App URL ที่เคยบันทึกไว้ (ลำดับความสำคัญ: พารามิเตอร์ URL > LocalStorage > ค่าเริ่มต้นในไฟล์)
-            try {
-                const params = new URLSearchParams(window.location.search);
-                const paramUrl = (params.get('sheetUrl') || '').trim();
-                const savedUrl = (localStorage.getItem(sk('sheet_url')) || '').trim();
-                if (paramUrl && /^https:\/\/script\.google\.com\//i.test(paramUrl)) {
-                    googleSheetUrl = paramUrl;
-                    localStorage.setItem(sk('sheet_url'), paramUrl);
-                } else if (savedUrl) {
-                    googleSheetUrl = savedUrl;
+        window.syncAdvDaysFromDate = function() {
+            const s = parseLocalDate(document.getElementById('adv-start')?.value);
+            const e = parseLocalDate(document.getElementById('adv-end')?.value);
+            if (s && e && e >= s) {
+                const daysEl = document.getElementById('adv-days');
+                if (daysEl) daysEl.value = Math.floor((e - s) / 86400000) + 1;
+            }
+        };
+
+        window.saveAdvanceNotice = function(e) {
+            e.preventDefault();
+            const editId = document.getElementById('adv-edit-id')?.value || '';
+            const item = {
+                id: editId || ('adv-' + Date.now()),
+                houseNumber: normalizeHouse(document.getElementById('adv-house')?.value),
+                plate: (document.getElementById('adv-plate')?.value || '').trim(),
+                startDate: document.getElementById('adv-start')?.value || todayLocal(),
+                days: Number(document.getElementById('adv-days')?.value || 14),
+                endDate: document.getElementById('adv-end')?.value || todayLocal(),
+                reason: (document.getElementById('adv-reason')?.value || '').trim(),
+                name: (document.getElementById('adv-name')?.value || '').trim(),
+                phone: (document.getElementById('adv-phone')?.value || '').trim()
+            };
+            if (!item.plate) {
+                return window.customDialog({ type: 'alert', title: 'ข้อมูลไม่ครบ', message: 'กรุณาระบุทะเบียนรถ' });
+            }
+            captureStateSnapshot('บันทึกแจ้งจอดล่วงหน้า', item.plate);
+            if (editId) {
+                const idx = advanceNotices.findIndex(a => a.id === editId);
+                if (idx !== -1) advanceNotices[idx] = item;
+            } else {
+                advanceNotices.unshift(item);
+            }
+            window.cancelEditAdvanceNotice();
+            autoSaveData('saveAdvance');
+            renderAdvanceNotices();
+            showToast('บันทึกรายการแจ้งจอดล่วงหน้าเรียบร้อย');
+        };
+
+        window.cancelEditAdvanceNotice = function() {
+            if (document.getElementById('adv-edit-id')) document.getElementById('adv-edit-id').value = '';
+            if (document.getElementById('adv-plate')) document.getElementById('adv-plate').value = '';
+            if (document.getElementById('adv-reason')) document.getElementById('adv-reason').value = '';
+            document.getElementById('adv-cancel-edit-btn')?.classList.add('hidden');
+        };
+
+        function renderAdvanceNotices() {
+            const countEl = document.getElementById('count-advance');
+            if (countEl) countEl.innerText = String(advanceNotices.length);
+            const box = document.getElementById('advance-list-container');
+            if (!box) return;
+            if (!advanceNotices.length) {
+                box.innerHTML = `<p class="text-center text-gray-400 text-xs py-2">ยังไม่มีรายการแจ้งขอจอดล่วงหน้า</p>`;
+                return;
+            }
+            box.innerHTML = advanceNotices.map(a => `
+                <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3 flex flex-wrap justify-between items-center gap-2 text-xs">
+                    <div>
+                        <span class="font-bold text-emerald-950">${esc(a.plate)} (🏠 ${esc(a.houseNumber)})</span>
+                        <span class="text-gray-600 block">📅 ${formatDateThai(a.startDate)} ถึง ${formatDateThai(a.endDate)} (${a.days} วัน) • เหตุผล: ${esc(a.reason || '-')}</span>
+                    </div>
+                    <button type="button" onclick="window.deleteAdvanceNotice('${a.id}')" class="text-red-600 hover:underline font-bold">ลบ</button>
+                </div>
+            `).join('');
+        }
+
+        window.deleteAdvanceNotice = function(id) {
+            advanceNotices = advanceNotices.filter(a => a.id !== id);
+            autoSaveData('deleteAdvance');
+            renderAdvanceNotices();
+            showToast('ลบรายการแจ้งจอดล่วงหน้าเรียบร้อย');
+        };
+
+        window.exportAdvanceNoticesCSV = function() {
+            let csv = csvRow(['บ้านเลขที่', 'ทะเบียนรถ', 'เริ่มจอดวันที่', 'จำนวนวัน', 'วันสิ้นสุด', 'สาเหตุ', 'ชื่อผู้แจ้ง', 'เบอร์ติดต่อ']);
+            advanceNotices.forEach(a => {
+                csv += csvRow([a.houseNumber, a.plate, a.startDate, a.days, a.endDate, a.reason, a.name, a.phone]);
+            });
+            downloadCSV(csv, `advance-notices-${todayLocal()}.csv`);
+        };
+
+        window.exportOverstayAndAdvanceCSV = function() {
+            const overstays = parkings.filter(p => calculateDays(p.checkInDate) > (7 + Number(p.extendedDays || 0)));
+            let csv = csvRow(['ประเภท', 'ช่องจอด', 'ทะเบียนรถ', 'บ้านเลขที่', 'วันที่เริ่ม', 'จำนวนวัน', 'หมายเหตุ']);
+            overstays.forEach(p => {
+                csv += csvRow(['รถเกิน 7 วัน', p.spot, p.plate, p.houseNumber, p.checkInDate, calculateDays(p.checkInDate), p.extensionNote || '-']);
+            });
+            advanceNotices.forEach(a => {
+                csv += csvRow(['แจ้งจอดล่วงหน้า', '-', a.plate, a.houseNumber, a.startDate, a.days, a.reason || '-']);
+            });
+            downloadCSV(csv, `overstay-and-advance-${todayLocal()}.csv`);
+        };
+
+        // ================= ระบบฐานข้อมูลสติกเกอร์ =================
+        window.setStickerFormStatus = function(status) {
+            document.getElementById('sticker-status-input').value = status;
+            const btnAct = document.getElementById('form-stk-status-active');
+            const btnCan = document.getElementById('form-stk-status-cancelled');
+            const cancelFields = document.getElementById('sticker-cancel-fields');
+            if (status === 'cancelled') {
+                btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-red-600 text-white transition flex items-center justify-center gap-1';
+                btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
+                cancelFields?.classList.remove('hidden');
+            } else {
+                btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition flex items-center justify-center gap-1';
+                btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
+                cancelFields?.classList.add('hidden');
+            }
+        };
+
+        window.handleSaveSticker = function(e) {
+            e.preventDefault();
+            const stkNum = (document.getElementById('sticker-number-input')?.value || '').trim();
+            const house = normalizeHouse(document.getElementById('sticker-house-select')?.value);
+            const userStatus = document.getElementById('sticker-user-status')?.value || 'เจ้าของร่วม';
+            const plate = (document.getElementById('sticker-plate-input')?.value || '').trim() || '-';
+            const receiver = (document.getElementById('sticker-receiver-input')?.value || '').trim() || '-';
+            const receiveDate = document.getElementById('sticker-date-input')?.value || todayLocal();
+            const status = document.getElementById('sticker-status-input')?.value || 'active';
+            const cancelDate = document.getElementById('sticker-cancel-date-input')?.value || '';
+            const cancelNote = (document.getElementById('sticker-cancel-note-input')?.value || '').trim();
+
+            if (!stkNum) return;
+
+            if (status === 'active' && house && house !== '-') {
+                const existingActiveSticker = stickerRecords.find(s =>
+                    normalizeHouse(s.houseNumber) === house &&
+                    s.status !== 'cancelled' &&
+                    String(s.stickerNumber || '').toLowerCase() !== stkNum.toLowerCase()
+                );
+                if (existingActiveSticker) {
+                    return window.customDialog({
+                        type: 'alert',
+                        title: '❌ ไม่สามารถออกสติกเกอร์เพิ่มได้',
+                        message: `บ้านเลขที่ ${house} มีสติกเกอร์ใช้งานอยู่แล้ว (${existingActiveSticker.stickerNumber})\nกรุณายกเลิกสติกเกอร์เดิมก่อนออกใบใหม่`
+                    });
                 }
-            } catch (err) {
-                console.warn('Sheet URL init warning:', err);
             }
 
-            const sheetUrlInput = document.getElementById('setting-sheet-url');
-            if (sheetUrlInput) sheetUrlInput.value = googleSheetUrl || '';
-            const statusLbl = document.getElementById('sheet-url-saved-status');
-            if (statusLbl && googleSheetUrl) {
-                statusLbl.innerText = `✅ เชื่อมต่อและจดจำ URL ถาวรแล้ว (${googleSheetUrl.slice(0, 48)}...)`;
+            captureStateSnapshot('บันทึกสติกเกอร์', stkNum);
+            const existingIdx = stickerRecords.findIndex(s => String(s.stickerNumber || '').toLowerCase() === stkNum.toLowerCase());
+            const obj = {
+                id: existingIdx !== -1 ? stickerRecords[existingIdx].id : ('stk-' + Date.now()),
+                stickerNumber: stkNum,
+                houseNumber: house,
+                userStatus,
+                plate,
+                receiver,
+                receiveDate,
+                status,
+                cancelDate,
+                cancelNote
+            };
+
+            if (existingIdx !== -1) stickerRecords[existingIdx] = obj;
+            else stickerRecords.unshift(obj);
+
+            autoSaveData('saveSticker');
+            updateMainUI();
+            window.renderStickerList();
+            document.getElementById('sticker-number-input').value = '';
+            document.getElementById('sticker-plate-input').value = '';
+            window.showStickersForSelectedHouse(house);
+            showToast(`บันทึกสติกเกอร์ ${stkNum} เรียบร้อย`);
+        };
+
+        window.showStickersForSelectedHouse = function(houseVal) {
+            const box = document.getElementById('selected-house-stickers-box');
+            if (!box) return;
+            const normH = normalizeHouse(houseVal);
+            if (!normH || normH === '-') {
+                box.classList.add('hidden');
+                box.innerHTML = '';
+                return;
+            }
+            const matched = stickerRecords.filter(s => normalizeHouse(s.houseNumber) === normH);
+            box.classList.remove('hidden');
+            if (!matched.length) {
+                box.innerHTML = `<div class="flex items-center justify-between text-xs"><span class="font-bold text-indigo-900">🏠 บ้านเลขที่ ${esc(normH)}:</span><span class="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold text-[11px]">✨ ยังไม่มีประวัติรับสติกเกอร์</span></div>`;
+                return;
+            }
+            box.innerHTML = matched.map(s => {
+                const isCancelled = s.status === 'cancelled';
+                return `
+                    <div class="bg-white border ${isCancelled ? 'border-red-200 bg-red-50/40' : 'border-indigo-200'} rounded-xl p-2.5 flex flex-wrap justify-between items-center gap-2 text-xs">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="font-extrabold text-blue-900">🏷️ ${esc(s.stickerNumber)}</span>
+                            <span class="text-gray-700 font-semibold">🚗 ${esc(s.plate || '-')}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+                                ${isCancelled ? '🚫 ยกเลิกแล้ว' : '✅ ใช้งานอยู่'}
+                            </span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        };
+
+        window.renderStickerList = function() {
+            const container = document.getElementById('sticker-list-container');
+            if (!container) return;
+            const q = (document.getElementById('sticker-search-input')?.value || '').trim().toLowerCase();
+            const filtered = stickerRecords.filter(s =>
+                !q ||
+                String(s.stickerNumber || '').toLowerCase().includes(q) ||
+                String(s.houseNumber || '').toLowerCase().includes(q) ||
+                String(s.plate || '').toLowerCase().includes(q)
+            );
+            if (!filtered.length) {
+                container.innerHTML = `<div class="text-center text-gray-400 text-xs py-6">ไม่พบข้อมูลสติกเกอร์</div>`;
+                return;
+            }
+            container.innerHTML = filtered.slice(0, 200).map(s => {
+                const isCancelled = s.status === 'cancelled';
+                return `
+                    <div class="p-3 rounded-xl border ${isCancelled ? 'bg-red-50/60 border-red-200' : 'bg-gray-50 border-gray-200'} flex flex-wrap justify-between items-center gap-2 text-xs">
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-extrabold text-blue-900">🏷️ ${esc(s.stickerNumber)}</span>
+                                <span class="bg-white border px-2 py-0.5 rounded font-bold">🏠 ${esc(s.houseNumber)}</span>
+                                <span class="text-gray-700 font-semibold">🚗 ${esc(s.plate)}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+                                    ${isCancelled ? '🚫 ยกเลิกแล้ว' : '✅ ใช้งานปกติ'}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            ${isCancelled ? `
+                                <button type="button" onclick="window.reactivateSticker('${s.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]">เปิดใช้ใหม่</button>
+                            ` : `
+                                <button type="button" onclick="window.openCancelStickerModal('${s.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-lg text-[11px]">🚫 ยกเลิกสิทธิ์</button>
+                            `}
+                            <button type="button" onclick="window.deleteSticker('${s.id}')" class="bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1 rounded-lg text-[11px]">ลบ</button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        };
+
+        window.openCancelStickerModal = function(id) {
+            const s = stickerRecords.find(item => item.id === id);
+            if (!s) return;
+            document.getElementById('cancel-modal-sticker-id').value = s.id;
+            document.getElementById('cancel-modal-sticker-info').innerText = `สติกเกอร์ ${s.stickerNumber} • ห้อง ${s.houseNumber}`;
+            document.getElementById('cancel-modal-date').value = todayLocal();
+            document.getElementById('cancel-modal-note').value = '';
+            document.getElementById('sticker-cancel-modal').classList.remove('hidden');
+        };
+        window.closeCancelStickerModal = () => document.getElementById('sticker-cancel-modal')?.classList.add('hidden');
+        window.confirmCancelSticker = function() {
+            const id = document.getElementById('cancel-modal-sticker-id').value;
+            const s = stickerRecords.find(item => item.id === id);
+            if (!s) return;
+            s.status = 'cancelled';
+            s.cancelDate = document.getElementById('cancel-modal-date').value || todayLocal();
+            s.cancelNote = document.getElementById('cancel-modal-note').value.trim() || 'ยกเลิกสิทธิ์';
+            autoSaveData('cancelSticker');
+            window.closeCancelStickerModal();
+            updateMainUI();
+            window.renderStickerList();
+            showToast(`ยกเลิกสิทธิ์สติกเกอร์ ${s.stickerNumber} เรียบร้อย`);
+        };
+        window.reactivateSticker = function(id) {
+            const s = stickerRecords.find(item => item.id === id);
+            if (!s) return;
+            s.status = 'active';
+            autoSaveData('reactivateSticker');
+            updateMainUI();
+            window.renderStickerList();
+            showToast(`เปิดใช้งานสติกเกอร์ ${s.stickerNumber} อีกครั้ง`);
+        };
+        window.deleteSticker = function(id) {
+            stickerRecords = stickerRecords.filter(s => s.id !== id);
+            autoSaveData('deleteSticker');
+            updateMainUI();
+            window.renderStickerList();
+            showToast('ลบข้อมูลสติกเกอร์เรียบร้อย');
+        };
+        window.clearAllStickerData = async function() {
+            if (!stickerRecords.length) return;
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: 'ล้างฐานข้อมูลสติกเกอร์ทั้งหมด',
+                message: `ต้องการลบข้อมูลสติกเกอร์ทั้งหมด (${stickerRecords.length} รายการ) ใช่หรือไม่?`
+            });
+            if (!ok) return;
+            captureStateSnapshot('ล้างข้อมูลสติกเกอร์ทั้งหมด', `${stickerRecords.length} รายการ`);
+            stickerRecords = [];
+            autoSaveData('clearStickers');
+            updateMainUI();
+            window.renderStickerList();
+            showToast('ล้างข้อมูลฐานข้อมูลสติกเกอร์ทั้งหมดเรียบร้อย');
+        };
+        window.downloadStickerTemplate = () => {
+            const csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ']) +
+                        csvRow(['26-0001', '62/0001', 'เจ้าของร่วม', '1กข 9999', 'คุณสมชาย', todayLocal(), 'ใช้งานปกติ']);
+            downloadCSV(csv, 'sticker-template.csv');
+        };
+        window.exportStickersCSV = () => {
+            let csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ']);
+            stickerRecords.forEach(s => {
+                csv += csvRow([s.stickerNumber, s.houseNumber, s.userStatus, s.plate, s.receiver, s.receiveDate, s.status]);
+            });
+            downloadCSV(csv, `stickers-${todayLocal()}.csv`);
+        };
+        window.importStickerFile = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const processRows = (rows) => {
+                if (!Array.isArray(rows) || !rows.length) return;
+                captureStateSnapshot('นำเข้าไฟล์ฐานข้อมูลสติกเกอร์', `${rows.length} รายการ`);
+                let count = 0;
+                rows.forEach((r, idx) => {
+                    if (!r || typeof r !== 'object') return;
+                    const stkNum = String(r.stickerNumber ?? r['เลขสติกเกอร์'] ?? r['สติกเกอร์'] ?? Object.values(r)[0] ?? '').trim();
+                    if (!stkNum || stkNum === 'เลขสติกเกอร์') return;
+                    const house = normalizeHouse(r.houseNumber ?? r['บ้านเลขที่'] ?? r['ห้อง'] ?? '');
+                    const plate = String(r.plate ?? r['ทะเบียนรถ'] ?? '-').trim() || '-';
+                    const userStatus = String(r.userStatus ?? r['สถานะผู้ใช้'] ?? 'เจ้าของร่วม').trim();
+                    const receiver = String(r.receiver ?? r['ชื่อผู้รับ'] ?? '-').trim() || '-';
+                    const receiveDate = String(r.receiveDate ?? r['วันที่รับ'] ?? todayLocal()).trim();
+                    const statusRaw = String(r.status ?? r['สถานะ'] ?? 'active').toLowerCase();
+                    const status = (statusRaw === 'cancelled' || statusRaw.includes('ยกเลิก')) ? 'cancelled' : 'active';
+                    const existingIdx = stickerRecords.findIndex(s => String(s.stickerNumber).toLowerCase() === stkNum.toLowerCase());
+                    const obj = {
+                        id: existingIdx !== -1 ? stickerRecords[existingIdx].id : (`stk-${Date.now()}-${idx}`),
+                        stickerNumber: stkNum, houseNumber: house, userStatus, plate, receiver, receiveDate, status, cancelDate: '', cancelNote: ''
+                    };
+                    if (existingIdx !== -1) stickerRecords[existingIdx] = obj;
+                    else stickerRecords.push(obj);
+                    count++;
+                });
+                autoSaveData('importStickers');
+                updateMainUI();
+                window.renderStickerList();
+                showToast(`นำเข้าฐานข้อมูลสติกเกอร์สำเร็จ ${count} รายการ!`);
+            };
+            const reader = new FileReader();
+            if ((file.name || '').toLowerCase().endsWith('.json')) {
+                reader.onload = (evt) => {
+                    try {
+                        const parsed = JSON.parse(evt.target.result);
+                        processRows(Array.isArray(parsed) ? parsed : (parsed.stickerRecords || []));
+                    } catch (err) {
+                        window.customDialog({ type: 'alert', title: 'ไฟล์ไม่ถูกต้อง', message: 'ไม่สามารถอ่านไฟล์ JSON ได้' });
+                    } finally { e.target.value = ''; }
+                };
+                reader.readAsText(file, 'utf-8');
+            } else {
+                reader.onload = (evt) => {
+                    try {
+                        if (typeof XLSX === 'undefined') throw new Error('XLSX missing');
+                        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+                        const sheet = wb.SheetNames?.[0];
+                        if (!sheet) throw new Error('Empty sheet');
+                        processRows(XLSX.utils.sheet_to_json(wb.Sheets[sheet], { defval: '' }));
+                    } catch (err) {
+                        window.customDialog({ type: 'alert', title: 'ไฟล์ไม่ถูกต้อง', message: 'ไม่สามารถอ่านไฟล์ Excel/CSV ได้' });
+                    } finally { e.target.value = ''; }
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        };
+
+        // ================= ระบบค้นหาประวัติ (Search) =================
+        window.handleSearch = function() {
+            const q = (document.getElementById('search-query')?.value || '').trim().toLowerCase();
+            const container = document.getElementById('search-results-container');
+            const infoEl = document.getElementById('search-result-info');
+            if (!container) return;
+
+            const source = historyLogs.length > 0 ? historyLogs : parkings;
+            const filtered = source.filter(p =>
+                !q ||
+                String(p.plate || '').toLowerCase().includes(q) ||
+                String(p.spot || '').toLowerCase().includes(q) ||
+                String(p.houseNumber || '').toLowerCase().includes(q) ||
+                String(p.sticker || '').toLowerCase().includes(q) ||
+                String(p.recorder || '').toLowerCase().includes(q)
+            ).slice(0, 15);
+
+            if (infoEl) infoEl.innerText = `แสดง ${filtered.length} รายการล่าสุด`;
+            const anomalyMap = new Map(analyzeParkingAnomalies().map(a => [a.parking.id, a]));
+            container.innerHTML = filtered.length
+                ? filtered.map(p => buildParkingCardHtml(p, anomalyMap)).join('')
+                : `<div class="bg-white rounded-2xl p-6 text-center text-gray-400 text-xs">ไม่พบข้อมูลที่ค้นหา</div>`;
+        };
+
+        window.clearSearch = function() {
+            const input = document.getElementById('search-query');
+            if (input) input.value = '';
+            window.handleSearch();
+        };
+
+        // ================= Export & Backup / Restore Helpers =================
+        window.exportData = function(mode) {
+            const list = mode === 'overstay'
+                ? parkings.filter(p => calculateDays(p.checkInDate) > (7 + Number(p.extendedDays || 0)))
+                : parkings;
+            let csv = csvRow(['ช่องจอด', 'ทะเบียนรถ', 'บ้านเลขที่', 'เลขสติกเกอร์', 'วันที่เริ่มจอด', 'จำนวนวัน', 'ผู้บันทึก']);
+            list.forEach(p => {
+                csv += csvRow([p.spot, p.plate, p.houseNumber, p.sticker, p.checkInDate, calculateDays(p.checkInDate), p.recorder]);
+            });
+            downloadCSV(csv, `parking-${mode}-${todayLocal()}.csv`);
+        };
+
+        window.exportAnomaliesCSV = function() {
+            const anomalies = analyzeParkingAnomalies();
+            if (!anomalies.length) {
+                return window.customDialog({ type: 'alert', title: 'ไม่พบรายการผิดปกติ', message: 'ปัจจุบันไม่มีรถที่ใช้สิทธิ์ผิดปกติในระบบ' });
+            }
+            let csv = csvRow(['ช่องจอด', 'ทะเบียนรถ', 'บ้านเลขที่', 'เลขสติกเกอร์', 'วันที่เริ่มจอด', 'จำนวนวันที่จอด', 'ผู้บันทึก', 'สาเหตุความผิดปกติ']);
+            anomalies.forEach(item => {
+                const p = item.parking;
+                csv += csvRow([p.spot, p.plate, p.houseNumber || '-', p.sticker || '-', p.checkInDate, calculateDays(p.checkInDate), p.recorder || '-', item.reasons.join(' | ')]);
+            });
+            downloadCSV(csv, `anomalies-parking-${todayLocal()}.csv`);
+        };
+
+        window.exportFullBackupJSON = function() {
+            const data = buildFullStatePayload();
+            downloadBlob(JSON.stringify(data, null, 2), `parking-full-backup-${todayLocal()}.json`, 'application/json');
+            showToast('ดาวน์โหลดไฟล์สำรองข้อมูลทั้งระบบ (.json) เรียบร้อย!');
+        };
+
+        window.importFullBackupJSON = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                try {
+                    const data = JSON.parse(evt.target.result);
+                    if (Array.isArray(data.parkings)) parkings = data.parkings;
+                    if (Array.isArray(data.historyLogs)) historyLogs = data.historyLogs;
+                    if (Array.isArray(data.stickerRecords)) stickerRecords = data.stickerRecords;
+                    if (Array.isArray(data.advanceNotices)) advanceNotices = data.advanceNotices;
+                    if (Array.isArray(data.feeRecords)) feeRecords = data.feeRecords;
+                    if (Array.isArray(data.qrDatabase)) qrDatabase = data.qrDatabase;
+                    if (Array.isArray(data.appUsers) && data.appUsers.length) appUsers = data.appUsers;
+                    if (Array.isArray(data.layouts) && data.layouts.length) layouts = data.layouts;
+                    autoSaveData('restoreFullBackup');
+                    updateMainUI();
+                    updateLayoutUI();
+                    showToast('กู้คืนข้อมูลจากไฟล์ JSON สำเร็จ!');
+                } catch (err) {
+                    window.customDialog({ type: 'alert', title: 'ไฟล์ไม่ถูกต้อง', message: 'ไม่สามารถอ่านไฟล์ JSON ได้' });
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        };
+
+        window.exportLayoutsFile = function() {
+            downloadBlob(JSON.stringify(layouts, null, 2), `parking-layouts-${todayLocal()}.json`, 'application/json');
+            showToast('สำรองไฟล์ผังลานจอด (.json) เรียบร้อย!');
+        };
+
+        window.importLayoutsFile = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                try {
+                    const parsed = JSON.parse(evt.target.result);
+                    const importedLayouts = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.layouts) ? parsed.layouts : null);
+                    if (!importedLayouts || !importedLayouts.length) throw new Error('Invalid layout format');
+                    captureStateSnapshot('นำเข้าไฟล์ผังลานจอด', `${importedLayouts.length} โซน`);
+                    layouts = importedLayouts;
+                    currentLayoutId = layouts[0].id;
+                    currentSettingsLayoutId = layouts[0].id;
+                    autoSaveData('importLayouts');
+                    updateLayoutUI();
+                    showToast(`นำเข้าผังลานจอดสำเร็จ (${layouts.length} โซน)!`);
+                } catch (err) {
+                    window.customDialog({ type: 'alert', title: 'ไฟล์ผังลานจอดไม่ถูกต้อง', message: 'ไม่สามารถอ่านข้อมูลผังลานจอดจากไฟล์นี้ได้' });
+                } finally {
+                    e.target.value = '';
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        };
+
+        window.addNewLayoutZone = async function() {
+            const zoneName = await window.customDialog({
+                type: 'prompt',
+                title: '➕ เพิ่มผังชั้น/โซนใหม่',
+                message: 'ระบุชื่อโซนหรือชั้นลานจอดรถใหม่:',
+                defaultValue: `ชั้น ${layouts.length + 1}`
+            });
+            if (!zoneName || !String(zoneName).trim()) return;
+            const newId = 'zone-' + Date.now();
+            layouts.push({
+                id: newId,
+                name: String(zoneName).trim(),
+                imageUrl: buildFloorSvgDataUrl(`ผังลานจอดรถ ${String(zoneName).trim()}`, []),
+                pins: []
+            });
+            currentSettingsLayoutId = newId;
+            currentLayoutId = newId;
+            autoSaveData('addNewLayoutZone');
+            updateLayoutUI();
+            showToast(`เพิ่มโซน "${String(zoneName).trim()}" เรียบร้อย`);
+        };
+
+        window.addNewLayoutWithImage = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async function(evt) {
+                const defaultName = file.name.replace(/\.[^/.]+$/, '') || `ชั้น ${layouts.length + 1}`;
+                const zoneName = await window.customDialog({
+                    type: 'prompt',
+                    title: '🖼️ ตั้งชื่อผังลานจอดที่นำเข้าใหม่',
+                    message: 'ระบุชื่อโซนหรือชั้นสำหรับรูปผังนี้:',
+                    defaultValue: defaultName
+                });
+                if (!zoneName || !String(zoneName).trim()) {
+                    e.target.value = '';
+                    return;
+                }
+                const newId = 'zone-' + Date.now();
+                layouts.push({
+                    id: newId,
+                    name: String(zoneName).trim(),
+                    imageUrl: evt.target.result,
+                    pins: []
+                });
+                currentSettingsLayoutId = newId;
+                currentLayoutId = newId;
+                autoSaveData('addNewLayoutWithImage');
+                updateLayoutUI();
+                showToast(`นำเข้ารูปผัง "${String(zoneName).trim()}" เรียบร้อย!`);
+                e.target.value = '';
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.uploadCustomFloorImage = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const lay = layouts.find(l => l.id === currentSettingsLayoutId);
+            if (!lay) return;
+            const reader = new FileReader();
+            reader.onload = function(evt) {
+                captureStateSnapshot('เปลี่ยนรูปผังลานจอด', lay.name);
+                lay.imageUrl = evt.target.result;
+                autoSaveData('uploadCustomFloorImage');
+                updateLayoutUI();
+                showToast(`อัปเดตรูปผัง "${lay.name}" เรียบร้อย!`);
+                e.target.value = '';
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.moveCurrentLayoutZone = function(direction) {
+            const idx = layouts.findIndex(l => l.id === currentSettingsLayoutId);
+            const targetIdx = idx + direction;
+            if (idx === -1 || targetIdx < 0 || targetIdx >= layouts.length) return;
+            const temp = layouts[idx];
+            layouts[idx] = layouts[targetIdx];
+            layouts[targetIdx] = temp;
+            autoSaveData('reorderLayouts');
+            updateLayoutUI();
+            showToast(`ย้ายลำดับผัง "${temp.name}" เรียบร้อย`);
+        };
+
+        window.renameCurrentLayoutZone = async function() {
+            const lay = layouts.find(l => l.id === currentSettingsLayoutId);
+            if (!lay) return;
+            const newName = await window.customDialog({
+                type: 'prompt',
+                title: '✏️ แก้ไขชื่อผังลานจอด',
+                message: 'ระบุชื่อใหม่สำหรับผังลานจอดนี้:',
+                defaultValue: lay.name
+            });
+            if (!newName || !String(newName).trim()) return;
+            lay.name = String(newName).trim();
+            autoSaveData('renameLayoutZone');
+            updateLayoutUI();
+            showToast(`เปลี่ยนชื่อผังเป็น "${lay.name}" เรียบร้อย`);
+        };
+
+        window.deleteCurrentLayoutZone = async function() {
+            if (layouts.length <= 1) {
+                return window.customDialog({ type: 'alert', title: 'ไม่สามารถลบได้', message: 'ต้องมีผังลานจอดอย่างน้อย 1 โซนในระบบ' });
+            }
+            const lay = layouts.find(l => l.id === currentSettingsLayoutId);
+            if (!lay) return;
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: '🗑️ ยืนยันการลบผังลานจอด',
+                message: `ต้องการลบผัง "${lay.name}" ออกจากระบบใช่หรือไม่?`
+            });
+            if (!ok) return;
+            layouts = layouts.filter(l => l.id !== currentSettingsLayoutId);
+            currentSettingsLayoutId = layouts[0].id;
+            currentLayoutId = layouts[0].id;
+            autoSaveData('deleteLayoutZone');
+            updateLayoutUI();
+            showToast(`ลบผัง "${lay.name}" เรียบร้อย`);
+        };
+
+        window.promptAddPinManual = async function() {
+            const lay = layouts.find(l => l.id === currentSettingsLayoutId) || layouts[0];
+            if (!lay) return;
+            const nextNum = (lay.pins || []).length + 1;
+            const pinName = await window.customDialog({
+                type: 'prompt',
+                title: '📍 เพิ่มหมุดช่องจอดใหม่',
+                message: 'ระบุชื่อช่องจอด:',
+                defaultValue: `${lay.name}-${nextNum}`
+            });
+            if (!pinName || !String(pinName).trim()) return;
+            lay.pins = lay.pins || [];
+            lay.pins.push({ id: 'pin-' + Date.now(), name: String(pinName).trim(), label: String(pinName).trim(), x: 50, y: 50 });
+            autoSaveData('addPinManual');
+            updateLayoutUI();
+            showToast(`วางหมุด ${String(pinName).trim()} กลางผังแล้ว`);
+        };
+
+        window.clearAllPinsInZone = async function() {
+            const lay = layouts.find(l => l.id === currentSettingsLayoutId);
+            if (!lay) return;
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: 'ล้างหมุดทั้งหมดในผังนี้',
+                message: `ต้องการลบหมุดทั้งหมด (${(lay.pins || []).length} จุด) ในผัง "${lay.name}" ใช่หรือไม่?`
+            });
+            if (!ok) return;
+            lay.pins = [];
+            autoSaveData('clearPinsInZone');
+            updateLayoutUI();
+            showToast(`ล้างหมุดในผัง ${lay.name} เรียบร้อย`);
+        };
+
+        // ================= การเริ่มต้นระบบ (Initialization) =================
+        function initHouseNumberOptions() {
+            const list = [];
+            const prefix = houseConfig.prefix || '62/';
+            const start = Number(houseConfig.start || 1);
+            const end = Number(houseConfig.end || 1578);
+            const exSet = new Set(
+                String(houseConfig.exclude || '13')
+                    .split(',')
+                    .map(x => Number(String(x).trim()))
+                    .filter(n => Number.isInteger(n) && n > 0)
+            );
+            for (let i = start; i <= end; i++) {
+                if (exSet.has(i)) continue;
+                list.push(`${prefix}${String(i).padStart(4, '0')}`);
+            }
+            allHouseOptions = list;
+            const dl = document.getElementById('house-Numbers-datalist');
+            if (dl) dl.innerHTML = list.map(h => `<option value="${esc(h)}">`).join('');
+            const sel = document.getElementById('sticker-house-select');
+            if (sel) sel.innerHTML = `<option value="">-- ไม่ระบุบ้านเลขที่ --</option>` + list.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
+        }
+
+        function initApp() {
+            if (IS_CLONED_APP) {
+                document.getElementById('settings-tab-clone')?.remove();
+                document.getElementById('settings-pane-clone')?.remove();
+                const tabsGrid = document.getElementById('settings-tabs-grid');
+                if (tabsGrid) {
+                    tabsGrid.className = 'bg-white p-1.5 rounded-2xl shadow-sm border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-1 text-xs font-semibold';
+                }
+            }
+
+            if (document.getElementById('input-date')) document.getElementById('input-date').value = todayLocal();
+            if (document.getElementById('adv-start')) document.getElementById('adv-start').value = todayLocal();
+            if (document.getElementById('sticker-date-input')) document.getElementById('sticker-date-input').value = todayLocal();
+            if (document.getElementById('dash-date-picker')) document.getElementById('dash-date-picker').value = todayLocal();
+            window.syncAdvDateFromDays();
+
+            try {
+                const params = new URLSearchParams(window.location.search);
+                const paramUrl = params.get('sheetUrl');
+                const savedUrl = localStorage.getItem(sk('sheet_url'));
+                if (paramUrl && paramUrl.startsWith('http')) {
+                    googleSheetUrl = paramUrl.trim();
+                    localStorage.setItem(sk('sheet_url'), googleSheetUrl);
+                } else if (savedUrl && savedUrl.startsWith('http')) {
+                    googleSheetUrl = savedUrl.trim();
+                }
+
+                const urlInput = document.getElementById('setting-sheet-url');
+                if (urlInput) urlInput.value = googleSheetUrl;
+
+                const rawState = localStorage.getItem(sk('state_v3'));
+                if (rawState) {
+                    const st = JSON.parse(rawState);
+                    if (Array.isArray(st.parkings)) parkings = st.parkings;
+                    if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
+                    if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
+                    if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
+                    if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
+                    if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
+                    if (Array.isArray(st.appUsers) && st.appUsers.length) appUsers = st.appUsers;
+                    if (Array.isArray(st.layouts) && st.layouts.length) layouts = st.layouts;
+                    if (st.houseConfig && typeof st.houseConfig === 'object') houseConfig = st.houseConfig;
+                    if (typeof st.feeThreshold === 'number') feeThreshold = st.feeThreshold;
+                    if (typeof st.feeMonthlyRate === 'number') feeMonthlyRate = st.feeMonthlyRate;
+                }
+
+                const savedUsers = localStorage.getItem(sk('users_v3'));
+                if (savedUsers) {
+                    const parsedUsers = JSON.parse(savedUsers);
+                    if (Array.isArray(parsedUsers) && parsedUsers.length) appUsers = parsedUsers;
+                }
+
+                const savedDraft = localStorage.getItem(sk('draft_form'));
+                if (savedDraft) {
+                    const d = JSON.parse(savedDraft);
+                    if (d.spot && document.getElementById('input-spot')) document.getElementById('input-spot').value = d.spot;
+                    if (d.house && document.getElementById('input-house')) document.getElementById('input-house').value = d.house;
+                    if (d.sticker && document.getElementById('input-sticker')) document.getElementById('input-sticker').value = d.sticker;
+                    if (d.plate && document.getElementById('input-plate')) document.getElementById('input-plate').value = d.plate;
+                    if (d.recorder && document.getElementById('input-recorder')) document.getElementById('input-recorder').value = d.recorder;
+                }
+
+                const savedInterval = localStorage.getItem(sk('sync_interval_sec'));
+                if (savedInterval !== null) autoSyncIntervalSec = Number(savedInterval);
+                const syncSel = document.getElementById('setting-sync-interval');
+                if (syncSel) syncSel.value = String(autoSyncIntervalSec);
+            } catch (err) {
+                console.warn('Init storage restore warning:', err);
             }
 
             if (isFrontendOnlyMode()) {
@@ -3692,29 +4652,20 @@
                 document.getElementById('frontend-only-banner')?.classList.remove('hidden');
             }
 
-            try {
-                const rawState = localStorage.getItem(sk('state_v3'));
-                if (rawState) {
-                    const st = JSON.parse(rawState);
-                    if (Array.isArray(st.parkings)) parkings = st.parkings;
-                    if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
-                    if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
-                    if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
-                    if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
-                    if (Array.isArray(st.appUsers) && st.appUsers.length) appUsers = st.appUsers;
-                    if (Array.isArray(st.layouts) && st.layouts.length) layouts = st.layouts;
-                }
-            } catch (err) {
-                console.warn('Initial state load failed:', err);
-            }
-
+            currentLoggedUser = null;
+            currentAppMode = 'frontend';
             window.switchMode('frontend');
-            refreshFrontendLinkInput();
+
             initHouseNumberOptions();
             updateLayoutUI();
             updateMainUI();
+            refreshFrontendLinkInput();
+
             window.startAutoSyncTimer();
             window.syncFromGoogleSheets(false);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) window.syncFromGoogleSheets(false);
+            });
         }
 
         window.addEventListener('DOMContentLoaded', initApp);
