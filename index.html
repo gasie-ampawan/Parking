@@ -5,6 +5,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ระบบบันทึกรถจอดค้างคืน - APW.Gasie (V3.9.14)</title>
     <!-- โหลดไลบรารีภายนอกอย่างถูกต้องโดยไม่ใส่โค้ดไว้ด้านในแท็กที่มี src -->
+    <script>
+        (function(){
+            const _warn = console.warn;
+            console.warn = function(...args) {
+                if (typeof args[0] === 'string' && args[0].includes('cdn.tailwindcss.com should not be used in production')) return;
+                _warn.apply(console, args);
+            };
+        })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
@@ -1444,6 +1453,8 @@
         let cloudPushTimer = null;
         let localSaveTimer = null;
         let lastSyncedUpdatedAt = '';
+        let lastSyncedLayoutsHash = '';
+        let pendingLayoutsSync = false;
         let pinDisplayStyle = 'compact';
         let currentMapZoom = 1;
         let currentEditorZoom = 1;
@@ -1705,10 +1716,28 @@
             });
         }
 
-        function buildFullStatePayload() {
+        function computeLayoutsHash(layoutArr) {
+            try {
+                const sig = (layoutArr || []).map(l => `${l.id}|${l.name}|${(l.pins || []).length}|${(l.imageUrl || '').length}:${(l.imageUrl || '').slice(-32)}`).join(';');
+                return sig;
+            } catch (e) {
+                return '';
+            }
+        }
+
+        function buildFullStatePayload(includeLayoutImages = true) {
             if (Array.isArray(historyLogs) && historyLogs.length > 500) {
                 historyLogs = historyLogs.slice(0, 500);
             }
+            const layoutsForPayload = includeLayoutImages
+                ? layouts
+                : (layouts || []).map(l => ({
+                    id: l.id,
+                    name: l.name,
+                    pins: l.pins || [],
+                    imageUrl: (l.imageUrl && !l.imageUrl.startsWith('data:image/')) ? l.imageUrl : '',
+                    _imageInDriveOrIDB: Boolean(l.imageUrl && l.imageUrl.startsWith('data:image/'))
+                }));
             return {
                 parkings,
                 historyLogs,
@@ -1721,7 +1750,8 @@
                 feeMonthlyRate,
                 houseConfig,
                 appUsers,
-                layouts,
+                layouts: layoutsForPayload,
+                layoutsHash: computeLayoutsHash(layouts),
                 lastDailyReset0600: lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '',
                 updatedAt: new Date().toISOString()
             };
@@ -1780,14 +1810,29 @@
             }
         }
 
-        async function pushToCloudNow(actionLabel = 'update') {
+        const LAYOUT_ACTIONS = new Set([
+            'addNewLayoutWithImage',
+            'uploadCustomFloorImage',
+            'addNewLayoutZone',
+            'renameLayoutZone',
+            'deleteLayoutZone',
+            'reorderLayouts',
+            'resetLayouts',
+            'importLayouts',
+            'restoreFullBackup'
+        ]);
+
+        async function pushToCloudNow(actionLabel = 'update', retryCount = 0) {
             if (isSyncingNow) {
                 if (cloudPushTimer) clearTimeout(cloudPushTimer);
-                cloudPushTimer = setTimeout(() => pushToCloudNow(actionLabel), 1500);
+                cloudPushTimer = setTimeout(() => pushToCloudNow(actionLabel, retryCount), 1800);
                 return;
             }
 
-            const payload = buildFullStatePayload();
+            const currentLayoutsHash = computeLayoutsHash(layouts);
+            const shouldSendLayoutImages = LAYOUT_ACTIONS.has(actionLabel) || pendingLayoutsSync || (currentLayoutsHash !== lastSyncedLayoutsHash);
+            const payload = buildFullStatePayload(shouldSendLayoutImages);
+
             lastSyncedUpdatedAt = payload.updatedAt;
             lastLocalSaveAt = Date.now();
             saveLocalOnly();
@@ -1796,29 +1841,53 @@
             isSyncingNow = true;
             try {
                 const statusEl = document.getElementById('sync-status');
-                if (statusEl) statusEl.innerText = '☁️ กำลังซิงค์ข้อมูลขึ้น Cloud...';
+                const bodyStr = JSON.stringify({
+                    action: actionLabel,
+                    clientId: APP_STORAGE_PREFIX,
+                    includeLayoutImages: shouldSendLayoutImages,
+                    state: payload
+                });
+                const sizeKB = Math.round(bodyStr.length / 1024);
+                if (statusEl) {
+                    statusEl.innerText = shouldSendLayoutImages
+                        ? `☁️ กำลังอัปโหลดผัง + ข้อมูล (${sizeKB} KB)...`
+                        : `☁️ กำลังซิงค์ข้อมูลด่วน (${sizeKB} KB)...`;
+                }
 
+                // เพิ่ม Timeout เป็น 45 วินาทีสำหรับก้อนใหญ่ และ 20 วินาทีสำหรับซิงค์ข้อมูลทั่วไป
+                const timeoutMs = shouldSendLayoutImages ? 45000 : 20000;
                 const controller = new AbortController();
-                const timer = setTimeout(() => controller.abort(), 12000);
+                const timer = setTimeout(() => controller.abort(), timeoutMs);
+
                 await fetch(googleSheetUrl, {
                     method: 'POST',
                     mode: 'no-cors',
+                    keepalive: bodyStr.length < 60000,
                     signal: controller.signal,
                     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-                    body: JSON.stringify({
-                        action: actionLabel,
-                        clientId: APP_STORAGE_PREFIX,
-                        state: payload
-                    })
+                    body: bodyStr
                 });
                 clearTimeout(timer);
 
+                if (shouldSendLayoutImages) {
+                    lastSyncedLayoutsHash = currentLayoutsHash;
+                    pendingLayoutsSync = false;
+                }
+
                 const nowStr = new Date().toLocaleTimeString('th-TH');
-                if (statusEl) statusEl.innerText = `☁️ ซิงค์ Cloud ล่าสุด ${nowStr} น. (ทุก ${autoSyncIntervalSec || '-'}วิ)`;
+                if (statusEl) statusEl.innerText = `☁️ ซิงค์ Cloud ล่าสุด ${nowStr} น. (${sizeKB} KB • ทุก ${autoSyncIntervalSec || '-'}วิ)`;
             } catch (err) {
-                console.warn('Cloud push error:', err);
+                console.warn(`Cloud push warning (attempt ${retryCount + 1}):`, err);
                 const statusEl = document.getElementById('sync-status');
-                if (statusEl) statusEl.innerText = '⚠️ ซิงค์ Cloud ไม่สำเร็จ • เก็บข้อมูลในเครื่องแล้ว';
+                if (shouldSendLayoutImages) pendingLayoutsSync = true;
+
+                if (retryCount < 2) {
+                    const backoffMs = (retryCount + 1) * 3000;
+                    if (statusEl) statusEl.innerText = `⏳ Cloud ตอบสนองช้า กำลังส่งซ้ำอัตโนมัติใน ${backoffMs / 1000} วิ...`;
+                    setTimeout(() => pushToCloudNow(actionLabel, retryCount + 1), backoffMs);
+                } else {
+                    if (statusEl) statusEl.innerText = '⚠️ ซิงค์ Cloud ไม่สำเร็จ (บันทึกในเครื่องแล้ว • จะลองใหม่รอบถัดไป)';
+                }
             } finally {
                 isSyncingNow = false;
             }
@@ -1893,7 +1962,12 @@
                     if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
                     if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
                     if (Array.isArray(st.layouts) && st.layouts.length > 0 && !localStorage.getItem(sk('layouts_local_lock'))) {
-                        layouts = st.layouts;
+                        const existingImgById = new Map((layouts || []).map(l => [l.id, l.imageUrl]));
+                        layouts = st.layouts.map(cloudLay => ({
+                            ...cloudLay,
+                            imageUrl: cloudLay.imageUrl || existingImgById.get(cloudLay.id) || buildFloorSvgDataUrl(`ผังลานจอดรถ ${cloudLay.name || ''}`, cloudLay.pins || [])
+                        }));
+                        if (st.layoutsHash) lastSyncedLayoutsHash = String(st.layoutsHash);
                     }
                     if (Array.isArray(st.appUsers) && st.appUsers.length > 0 && !localStorage.getItem(sk('users_local_lock'))) {
                         appUsers = st.appUsers;
@@ -3519,15 +3593,74 @@
 
         function getGoogleAppsScriptCode() {
             return [
-                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 (Full Version) ===",
-                "// รองรับผังลานจอดขนาดใหญ่ (Chunk Storage) + แยกตารางลง Google Sheets อัตโนมัติ",
+                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 (High-Speed Drive + Sheets Architecture) ===",
+                "// แยกเก็บรูปผังลานจอดลง Google Drive และเก็บไฟล์ State JSON หลักบน Drive เพื่อให้ซิงค์ข้อมูลจำนวนมากได้ไวไม่ติด Timeout",
                 "const STATE_SHEET_NAME = 'AppState_DB';",
+                "const DRIVE_FOLDER_NAME = 'APW_Parking_Cloud_Storage';",
+                "const STATE_FILE_NAME = 'parking_master_state.json';",
                 "const CHUNK_SIZE = 45000;",
+                "",
+                "function getOrCreateStorageFolder_() {",
+                "  var folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);",
+                "  return folders.hasNext() ? folders.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);",
+                "}",
+                "",
+                "function offloadLayoutImagesToDrive_(folder, state) {",
+                "  if (!state || !Array.isArray(state.layouts)) return state;",
+                "  var existingCache = {};",
+                "  var prevState = loadStateFromDrive_(folder);",
+                "  if (prevState && Array.isArray(prevState.layouts)) {",
+                "    prevState.layouts.forEach(function(l) { if (l && l.id && l.imageUrl) existingCache[l.id] = l.imageUrl; });",
+                "  }",
+                "  state.layouts = state.layouts.map(function(lay) {",
+                "    if (lay && lay.imageUrl && String(lay.imageUrl).indexOf('data:image/') === 0) {",
+                "      var m = String(lay.imageUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);",
+                "      if (m) {",
+                "        var mime = m[1];",
+                "        var ext = mime.indexOf('png') !== -1 ? 'png' : (mime.indexOf('svg') !== -1 ? 'svg' : 'jpg');",
+                "        var fname = 'layout_' + String(lay.id || 'zone') + '.' + ext;",
+                "        var oldFiles = folder.getFilesByName(fname);",
+                "        while (oldFiles.hasNext()) { oldFiles.next().setTrashed(true); }",
+                "        var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), mime, fname);",
+                "        var file = folder.createFile(blob);",
+                "        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);",
+                "        lay.imageUrl = 'https://drive.google.com/uc?export=view&id=' + file.getId();",
+                "      }",
+                "    } else if (lay && !lay.imageUrl && existingCache[lay.id]) {",
+                "      lay.imageUrl = existingCache[lay.id];",
+                "    }",
+                "    return lay;",
+                "  });",
+                "  return state;",
+                "}",
+                "",
+                "function loadStateFromDrive_(folder) {",
+                "  var files = folder.getFilesByName(STATE_FILE_NAME);",
+                "  if (!files.hasNext()) return null;",
+                "  try {",
+                "    var txt = files.next().getBlob().getDataAsString('UTF-8');",
+                "    return txt ? JSON.parse(txt) : null;",
+                "  } catch (err) { return null; }",
+                "}",
+                "",
+                "function saveStateToDrive_(folder, state) {",
+                "  var jsonStr = JSON.stringify(state);",
+                "  var files = folder.getFilesByName(STATE_FILE_NAME);",
+                "  if (files.hasNext()) {",
+                "    files.next().setContent(jsonStr);",
+                "  } else {",
+                "    folder.createFile(STATE_FILE_NAME, jsonStr, MimeType.PLAIN_TEXT);",
+                "  }",
+                "}",
                 "",
                 "function doGet(e) {",
                 "  try {",
-                "    var ss = SpreadsheetApp.getActiveSpreadsheet();",
-                "    var state = loadStateFromSheet_(ss);",
+                "    var folder = getOrCreateStorageFolder_();",
+                "    var state = loadStateFromDrive_(folder);",
+                "    if (!state) {",
+                "      var ss = SpreadsheetApp.getActiveSpreadsheet();",
+                "      state = loadStateFromSheet_(ss);",
+                "    }",
                 "    var since = (e && e.parameter && e.parameter.since) ? String(e.parameter.since) : '';",
                 "    if (since && state && state.updatedAt && String(state.updatedAt) === since) {",
                 "      return ContentService.createTextOutput(JSON.stringify({ ok: true, unchanged: true, updatedAt: state.updatedAt })).setMimeType(ContentService.MimeType.JSON);",
@@ -3540,13 +3673,15 @@
                 "",
                 "function doPost(e) {",
                 "  var lock = LockService.getScriptLock();",
-                "  lock.tryLock(15000);",
+                "  lock.tryLock(25000);",
                 "  try {",
                 "    var body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');",
                 "    if (body && body.state) {",
+                "      var folder = getOrCreateStorageFolder_();",
+                "      var cleanState = offloadLayoutImagesToDrive_(folder, body.state);",
+                "      saveStateToDrive_(folder, cleanState);",
                 "      var ss = SpreadsheetApp.getActiveSpreadsheet();",
-                "      saveStateToSheet_(ss, body.state, body.action || 'update', body.clientId || 'default');",
-                "      syncReadableSheets_(ss, body.state);",
+                "      syncReadableSheets_(ss, cleanState);",
                 "    }",
                 "    return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);",
                 "  } catch (err) {",
@@ -3563,22 +3698,7 @@
                 "    var vals = sheet.getRange(2, 2, sheet.getLastRow() - 1, 1).getValues();",
                 "    for (var i = 0; i < vals.length; i++) raw += String(vals[i][0] || '');",
                 "  }",
-                "  if (!raw) raw = PropertiesService.getScriptProperties().getProperty('STATE') || '';",
                 "  try { return raw ? JSON.parse(raw) : null; } catch (err) { return null; }",
-                "}",
-                "",
-                "function saveStateToSheet_(ss, state, action, clientId) {",
-                "  var sheet = ss.getSheetByName(STATE_SHEET_NAME) || ss.insertSheet(STATE_SHEET_NAME);",
-                "  var jsonStr = JSON.stringify(state);",
-                "  var now = new Date().toISOString();",
-                "  var rows = [];",
-                "  for (var i = 0, idx = 1; i < jsonStr.length; i += CHUNK_SIZE, idx++) {",
-                "    rows.push([idx, jsonStr.substring(i, i + CHUNK_SIZE), now, action, clientId]);",
-                "  }",
-                "  if (!rows.length) rows.push([1, '{}', now, action, clientId]);",
-                "  sheet.clearContents();",
-                "  sheet.getRange(1, 1, 1, 5).setValues([['ChunkIndex', 'StateJSON_Chunk', 'UpdatedAt', 'LastAction', 'ClientID']]);",
-                "  sheet.getRange(2, 1, rows.length, 5).setValues(rows);",
                 "}",
                 "",
                 "function syncReadableSheets_(ss, state) {",
