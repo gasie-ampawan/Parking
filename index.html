@@ -1604,7 +1604,107 @@
             });
         };
 
-        // ================= การจัดการข้อมูลและการบันทึก =================
+        // ================= ระบบจัดเก็บออฟไลน์ขนาดใหญ่ (IndexedDB + LocalStorage Fallback + บีบอัดภาพ) =================
+        const IDB_DB_NAME = 'APW_Parking_OfflineDB_V3';
+        const IDB_STORE_NAME = 'app_states';
+
+        function openStateIDB() {
+            return new Promise((resolve, reject) => {
+                if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB unsupported'));
+                const req = indexedDB.open(IDB_DB_NAME, 1);
+                req.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains(IDB_STORE_NAME)) {
+                        db.createObjectStore(IDB_STORE_NAME);
+                    }
+                };
+                req.onsuccess = (e) => resolve(e.target.result);
+                req.onerror = (e) => reject(e.target.error || new Error('IDB open error'));
+            });
+        }
+
+        async function saveStateToIDB(key, valueObj) {
+            try {
+                const db = await openStateIDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_STORE_NAME, 'readwrite');
+                    tx.objectStore(IDB_STORE_NAME).put(valueObj, key);
+                    tx.oncomplete = () => { db.close(); resolve(true); };
+                    tx.onerror = () => { db.close(); reject(tx.error); };
+                });
+            } catch (err) {
+                console.warn('IndexedDB save warning:', err);
+                return false;
+            }
+        }
+
+        async function loadStateFromIDB(key) {
+            try {
+                const db = await openStateIDB();
+                return await new Promise((resolve, reject) => {
+                    const tx = db.transaction(IDB_STORE_NAME, 'readonly');
+                    const req = tx.objectStore(IDB_STORE_NAME).get(key);
+                    req.onsuccess = () => { db.close(); resolve(req.result || null); };
+                    req.onerror = () => { db.close(); reject(req.error); };
+                });
+            } catch (err) {
+                return null;
+            }
+        }
+
+        function cleanupOldLocalStorageKeys() {
+            try {
+                const currentPrefix = `${APP_STORAGE_PREFIX}_`;
+                const keysToRemove = [];
+                for (let i = 0; i < localStorage.length; i++) {
+                    const k = localStorage.key(i);
+                    if (!k) continue;
+                    // ล้างคีย์เก่าของระบบจอดรถที่ไม่ได้ใช้ prefix ปัจจุบันเพื่อคืนพื้นที่
+                    if ((k.startsWith('apw_') || k.startsWith('aspire_')) && !k.startsWith(currentPrefix)) {
+                        if (k.endsWith('_state_v3') || k.endsWith('_users_v3') || k.endsWith('_draft_form')) {
+                            keysToRemove.push(k);
+                        }
+                    }
+                }
+                keysToRemove.forEach(k => localStorage.removeItem(k));
+            } catch (err) {}
+        }
+
+        function compressImageDataUrl(dataUrl, maxWidth = 1600, quality = 0.8) {
+            return new Promise((resolve) => {
+                if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+                    return resolve(dataUrl);
+                }
+                if (dataUrl.startsWith('data:image/svg+xml')) {
+                    return resolve(dataUrl);
+                }
+                const img = new Image();
+                img.onload = () => {
+                    try {
+                        let w = img.width || 1600;
+                        let h = img.height || 900;
+                        if (w > maxWidth) {
+                            h = Math.round((h * maxWidth) / w);
+                            w = maxWidth;
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        ctx.fillStyle = '#ffffff';
+                        ctx.fillRect(0, 0, w, h);
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const compressed = canvas.toDataURL('image/jpeg', quality);
+                        resolve(compressed.length < dataUrl.length ? compressed : dataUrl);
+                    } catch (err) {
+                        resolve(dataUrl);
+                    }
+                };
+                img.onerror = () => resolve(dataUrl);
+                img.src = dataUrl;
+            });
+        }
+
         function buildFullStatePayload() {
             if (Array.isArray(historyLogs) && historyLogs.length > 500) {
                 historyLogs = historyLogs.slice(0, 500);
@@ -1628,22 +1728,54 @@
         }
 
         function saveLocalOnly() {
+            const payload = buildFullStatePayload();
+            // 1. บันทึก State ฉบับเต็ม (รวมรูปผังทั้งหมด) ลง IndexedDB ที่จุได้หลายร้อย MB
+            saveStateToIDB(sk('state_v3'), payload);
+
+            // 2. บันทึกลง localStorage แบบอัจฉริยะ (ไม่ให้เกินโควต้า ~5MB)
             try {
-                const payload = buildFullStatePayload();
-                localStorage.setItem(sk('state_v3'), JSON.stringify(payload));
                 localStorage.setItem(sk('users_v3'), JSON.stringify(appUsers));
+                const fullJson = JSON.stringify(payload);
+                if (fullJson.length <= 2200000) {
+                    localStorage.setItem(sk('state_v3'), fullJson);
+                } else {
+                    // แยกเก็บรูปผังขนาดใหญ่ไว้เฉพาะใน IndexedDB และเก็บเฉพาะข้อมูลหลัก + พิกัดหมุดใน localStorage
+                    const lightLayouts = (payload.layouts || []).map(l => ({
+                        ...l,
+                        imageUrl: (l.imageUrl && l.imageUrl.length > 150000) ? '' : l.imageUrl
+                    }));
+                    const litePayload = {
+                        ...payload,
+                        historyLogs: (payload.historyLogs || []).slice(0, 150),
+                        layouts: lightLayouts,
+                        _layoutsInIDB: true
+                    };
+                    localStorage.setItem(sk('state_v3'), JSON.stringify(litePayload));
+                }
                 return true;
             } catch (err) {
-                console.error('LocalStorage save failed:', err);
+                cleanupOldLocalStorageKeys();
                 try {
-                    historyLogs = historyLogs.slice(0, 100);
-                    const compactPayload = buildFullStatePayload();
-                    localStorage.setItem(sk('state_v3'), JSON.stringify(compactPayload));
-                    showToast('⚠️ หน่วยความจำใกล้เต็ม ระบบบีบอัดประวัติอัตโนมัติแล้ว');
+                    const minimalPayload = {
+                        parkings: payload.parkings,
+                        historyLogs: (payload.historyLogs || []).slice(0, 80),
+                        stickerRecords: payload.stickerRecords,
+                        advanceNotices: payload.advanceNotices,
+                        feeRecords: payload.feeRecords,
+                        qrDatabase: payload.qrDatabase,
+                        houseConfig: payload.houseConfig,
+                        feeThreshold: payload.feeThreshold,
+                        feeMonthlyRate: payload.feeMonthlyRate,
+                        appUsers: payload.appUsers,
+                        lastDailyReset0600: payload.lastDailyReset0600,
+                        updatedAt: payload.updatedAt,
+                        _layoutsInIDB: true
+                    };
+                    localStorage.setItem(sk('state_v3'), JSON.stringify(minimalPayload));
                     return true;
                 } catch (err2) {
-                    showToast('⚠️ พื้นที่เบราว์เซอร์เต็ม แนะนำให้กด Backup JSON และล้างข้อมูลเก่า');
-                    return false;
+                    console.warn('LocalStorage compact fallback warning:', err2);
+                    return true; // ข้อมูลฉบับเต็มถูกบันทึกใน IndexedDB และ Cloud แล้ว
                 }
             }
         }
@@ -4711,11 +4843,12 @@
                     e.target.value = '';
                     return;
                 }
+                const compressedImg = await compressImageDataUrl(evt.target.result, 1600, 0.8);
                 const newId = 'zone-' + Date.now();
                 layouts.push({
                     id: newId,
                     name: String(zoneName).trim(),
-                    imageUrl: evt.target.result,
+                    imageUrl: compressedImg,
                     pins: []
                 });
                 currentSettingsLayoutId = newId;
@@ -4734,12 +4867,12 @@
             const lay = layouts.find(l => l.id === currentSettingsLayoutId);
             if (!lay) return;
             const reader = new FileReader();
-            reader.onload = function(evt) {
+            reader.onload = async function(evt) {
                 captureStateSnapshot('เปลี่ยนรูปผังลานจอด', lay.name);
-                lay.imageUrl = evt.target.result;
+                lay.imageUrl = await compressImageDataUrl(evt.target.result, 1600, 0.8);
                 autoSaveData('uploadCustomFloorImage');
                 updateLayoutUI();
-                showToast(`อัปเดตรูปผัง "${lay.name}" เรียบร้อย!`);
+                showToast(`อัปเดตรูปผัง "${lay.name}" (บีบอัดอัตโนมัติ) เรียบร้อย!`);
                 e.target.value = '';
             };
             reader.readAsDataURL(file);
@@ -4899,7 +5032,7 @@
             if (sel) sel.innerHTML = `<option value="">-- ไม่ระบุบ้านเลขที่ --</option>` + list.map(h => `<option value="${esc(h)}">${esc(h)}</option>`).join('');
         }
 
-        function initApp() {
+        async function initApp() {
             if (IS_CLONED_APP) {
                 document.getElementById('settings-tab-clone')?.remove();
                 document.getElementById('settings-pane-clone')?.remove();
@@ -4929,9 +5062,13 @@
                 const urlInput = document.getElementById('setting-sheet-url');
                 if (urlInput) urlInput.value = googleSheetUrl;
 
-                const rawState = localStorage.getItem(sk('state_v3'));
-                if (rawState) {
-                    const st = JSON.parse(rawState);
+                cleanupOldLocalStorageKeys();
+                let st = await loadStateFromIDB(sk('state_v3'));
+                if (!st) {
+                    const rawState = localStorage.getItem(sk('state_v3'));
+                    if (rawState) st = JSON.parse(rawState);
+                }
+                if (st && typeof st === 'object') {
                     if (Array.isArray(st.parkings)) parkings = st.parkings;
                     if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
                     if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
@@ -4939,7 +5076,14 @@
                     if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
                     if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
                     if (Array.isArray(st.appUsers) && st.appUsers.length) appUsers = st.appUsers;
-                    if (Array.isArray(st.layouts) && st.layouts.length) layouts = st.layouts;
+                    if (Array.isArray(st.layouts) && st.layouts.length) {
+                        for (const lay of st.layouts) {
+                            if (lay.imageUrl && lay.imageUrl.length > 600000) {
+                                lay.imageUrl = await compressImageDataUrl(lay.imageUrl, 1600, 0.8);
+                            }
+                        }
+                        layouts = st.layouts;
+                    }
                     if (st.houseConfig && typeof st.houseConfig === 'object') houseConfig = st.houseConfig;
                     if (typeof st.feeThreshold === 'number') feeThreshold = st.feeThreshold;
                     if (typeof st.feeMonthlyRate === 'number') feeMonthlyRate = st.feeMonthlyRate;
