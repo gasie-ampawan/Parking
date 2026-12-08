@@ -445,12 +445,16 @@
             </div>
 
             <form onsubmit="window.handleSaveSticker(event)" class="bg-white rounded-2xl shadow-sm border border-gray-200 p-4 sm:p-5 space-y-4">
+                <input type="hidden" id="sticker-edit-id" value="">
                 <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-2.5">
                     <div>
-                        <h2 class="text-sm font-bold text-gray-800 flex items-center gap-1.5"><span>🏷️</span> บันทึกข้อมูลการรับ/ยกเลิกสิทธิ์สติกเกอร์จอดรถ</h2>
-                        <p id="sticker-subtitle" class="text-[11px] text-gray-500">ระบุเลขสติกเกอร์และเลือกบ้านเลขที่ของโครงการ</p>
+                        <h2 id="sticker-form-title" class="text-sm font-bold text-gray-800 flex items-center gap-1.5"><span>🏷️</span> บันทึกข้อมูลการรับ/ยกเลิกสิทธิ์สติกเกอร์จอดรถ</h2>
+                        <p id="sticker-subtitle" class="text-[11px] text-gray-500">จำกัดสิทธิ์ 1 ห้องชุด ต่อ 1 สติกเกอร์ที่ใช้งานปกติ • รองรับการตรวจสอบซ้ำอัตโนมัติ</p>
                     </div>
-                    <span class="text-[11px] text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg font-semibold">⚡ บันทึกและซิงค์อัตโนมัติ</span>
+                    <div class="flex items-center gap-1.5">
+                        <button type="button" id="sticker-cancel-edit-btn" onclick="window.resetStickerForm()" class="hidden text-[11px] bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold px-2.5 py-1 rounded-lg transition">ยกเลิกแก้ไข</button>
+                        <span class="text-[11px] text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-lg font-semibold">⚡ บันทึกและซิงค์อัตโนมัติ</span>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -534,7 +538,7 @@
                     </div>
                 </div>
 
-                <button type="submit" class="w-full bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-3.5 rounded-xl shadow-md hover:shadow-lg transition-all text-sm flex items-center justify-center gap-2">
+                <button type="submit" id="sticker-submit-btn" class="w-full bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white font-bold py-3.5 rounded-xl shadow-md hover:shadow-lg transition-all text-sm flex items-center justify-center gap-2">
                     <span>💾</span> บันทึกข้อมูลการรับสติกเกอร์
                 </button>
             </form>
@@ -543,14 +547,40 @@
                 <div class="flex flex-wrap justify-between items-center gap-2">
                     <div>
                         <h3 class="font-bold text-gray-800 text-sm">รายการบันทึกการรับสติกเกอร์ทั้งหมด</h3>
-                        <p class="text-xs text-gray-500">สามารถกดปุ่มยกเลิกสิทธิ์หรือเปิดใช้งานซ้ำได้ทันที</p>
+                        <p id="sticker-stats-summary" class="text-xs text-gray-500">ทั้งหมด 0 รายการ • ใช้งานปกติ 0 • ยกเลิกแล้ว 0</p>
                     </div>
                     <button type="button" onclick="window.exportStickersCSV()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
                         <span>📥</span> Export CSV สติกเกอร์
                     </button>
                 </div>
-                <input type="text" id="sticker-search-input" oninput="window.renderStickerList()" placeholder="🔍 ค้นหาบ้านเลขที่, เลขสติกเกอร์ หรือทะเบียนรถ..." class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500">
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="sticker-search-input" oninput="window.renderStickerList()" placeholder="🔍 ค้นหาบ้านเลขที่, เลขสติกเกอร์, ทะเบียนรถ หรือชื่อผู้รับ..." class="flex-1 p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-blue-500">
+                    <select id="sticker-status-filter" onchange="window.renderStickerList()" class="p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500">
+                        <option value="all">ทุกสถานะ</option>
+                        <option value="active">✅ เฉพาะใช้งานปกติ</option>
+                        <option value="cancelled">🚫 เฉพาะยกเลิกแล้ว</option>
+                    </select>
+                </div>
                 <div id="sticker-list-container" class="space-y-2 max-h-[55vh] overflow-y-auto pr-1"></div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm border border-indigo-200 p-4 space-y-3">
+                <div class="flex flex-wrap justify-between items-center gap-2 border-b pb-2.5">
+                    <div>
+                        <h3 class="font-bold text-indigo-950 text-sm flex items-center gap-1.5"><span>🕘</span> ประวัติการเพิ่ม / แก้ไข / ยกเลิก / เปิดใช้สติกเกอร์</h3>
+                        <p id="sticker-audit-info" class="text-[11px] text-gray-500">บันทึกทุกความเคลื่อนไหวของสติกเกอร์อัตโนมัติ (สูงสุด 300 รายการล่าสุด)</p>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" onclick="window.exportStickerAuditCSV()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition">
+                            📥 Export ประวัติสติกเกอร์ (CSV)
+                        </button>
+                        <button type="button" onclick="window.clearStickerAuditLogs()" class="bg-red-50 hover:bg-red-100 text-red-600 text-xs font-bold px-3 py-1.5 rounded-xl transition">
+                            🗑️ ล้างประวัติ
+                        </button>
+                    </div>
+                </div>
+                <input type="text" id="sticker-audit-search" oninput="window.renderStickerAuditLogs()" placeholder="🔍 ค้นหาประวัติสติกเกอร์ (เลขสติกเกอร์, บ้านเลขที่, ทะเบียน หรือผู้ดำเนินการ)..." class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-indigo-500">
+                <div id="sticker-audit-container" class="space-y-2 max-h-72 overflow-y-auto pr-1"></div>
             </div>
         </section>
 
@@ -1431,6 +1461,7 @@
         let houseConfig = { prefix: '62/', start: 1, end: 1578, exclude: '13' };
         let allHouseOptions = [];
         let undoSnapshots = [];
+        let stickerAuditLogs = [];
 
         let appUsers = [
             { id: 'u-1', name: 'ผู้ดูแลระบบหลัก (Admin)', username: 'admin', password: '123', role: 'Admin' },
@@ -1752,6 +1783,7 @@
                 appUsers,
                 layouts: layoutsForPayload,
                 layoutsHash: computeLayoutsHash(layouts),
+                stickerAuditLogs,
                 lastDailyReset0600: lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '',
                 updatedAt: new Date().toISOString()
             };
@@ -1958,6 +1990,8 @@
                     }
                     if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
                     if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
+                    if (Array.isArray(st.stickerAuditLogs)) stickerAuditLogs = st.stickerAuditLogs;
+                    if (Array.isArray(st.stickerAuditLogs)) stickerAuditLogs = st.stickerAuditLogs;
                     if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
                     if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
                     if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
@@ -3612,16 +3646,21 @@
                 "  if (prevState && Array.isArray(prevState.layouts)) {",
                 "    prevState.layouts.forEach(function(l) { if (l && l.id && l.imageUrl) existingCache[l.id] = l.imageUrl; });",
                 "  }",
+                "  var mimeRegex = new RegExp('^data:(image\\/[a-zA-Z0-9+.-]+);base64$');",
                 "  state.layouts = state.layouts.map(function(lay) {",
                 "    if (lay && lay.imageUrl && String(lay.imageUrl).indexOf('data:image/') === 0) {",
-                "      var m = String(lay.imageUrl).match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);",
-                "      if (m) {",
+                "      var rawUrl = String(lay.imageUrl);",
+                "      var commaIdx = rawUrl.indexOf(',');",
+                "      var headerPart = commaIdx !== -1 ? rawUrl.substring(0, commaIdx) : '';",
+                "      var base64Part = commaIdx !== -1 ? rawUrl.substring(commaIdx + 1) : '';",
+                "      var m = headerPart.match(mimeRegex);",
+                "      if (m && base64Part) {",
                 "        var mime = m[1];",
                 "        var ext = mime.indexOf('png') !== -1 ? 'png' : (mime.indexOf('svg') !== -1 ? 'svg' : 'jpg');",
                 "        var fname = 'layout_' + String(lay.id || 'zone') + '.' + ext;",
                 "        var oldFiles = folder.getFilesByName(fname);",
                 "        while (oldFiles.hasNext()) { oldFiles.next().setTrashed(true); }",
-                "        var blob = Utilities.newBlob(Utilities.base64Decode(m[2]), mime, fname);",
+                "        var blob = Utilities.newBlob(Utilities.base64Decode(base64Part), mime, fname);",
                 "        var file = folder.createFile(blob);",
                 "        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);",
                 "        lay.imageUrl = 'https://drive.google.com/uc?export=view&id=' + file.getId();",
@@ -3826,7 +3865,7 @@
             if (safeTab === 'dashboard') window.renderDashboard();
             if (safeTab === 'users') renderUsersTable();
             if (safeTab === 'overstay') renderAdvanceNotices();
-            if (safeTab === 'sticker') window.renderStickerList();
+            if (safeTab === 'sticker') { window.renderStickerList(); window.renderStickerAuditLogs(); }
             if (safeTab === 'fees') window.renderFeeTab();
             if (safeTab === 'qr-db') window.renderQrList();
             if (safeTab === 'search') window.handleSearch();
@@ -4385,10 +4424,16 @@
                         if (currentScanTargetId === 'input-house' || currentScanTargetId === 'sticker-house-select') {
                             finalValue = window.resolveQrToHouseNumber(decodedText);
                         }
+                        if (currentScanTargetId === 'sticker-house-select') {
+                            const filterEl = document.getElementById('sticker-house-filter');
+                            if (filterEl) filterEl.value = '';
+                            window.filterStickerHouseDropdown('');
+                        }
                         const targetEl = document.getElementById(currentScanTargetId);
                         if (targetEl) {
                             targetEl.value = finalValue;
                             targetEl.dispatchEvent(new Event('input'));
+                            targetEl.dispatchEvent(new Event('change'));
                         }
                         window.stopScan();
                         showToast(`สแกนโค้ดสำเร็จ: ${finalValue}`);
@@ -4536,25 +4581,183 @@
             downloadCSV(csv, `overstay-and-advance-${todayLocal()}.csv`);
         };
 
-        // ================= ระบบฐานข้อมูลสติกเกอร์ =================
+        // ================= ระบบฐานข้อมูลสติกเกอร์ + ประวัติการอัปเดต =================
+        function getActiveActorName() {
+            if (currentLoggedUser && currentLoggedUser.name) {
+                return `${currentLoggedUser.name} (${currentLoggedUser.role || 'Admin'})`;
+            }
+            const recInput = (document.getElementById('input-recorder')?.value || '').trim();
+            return recInput || 'ผู้ดูแลระบบหลังบ้าน';
+        }
+
+        function appendStickerAuditLog(actionType, stickerNum, houseNum, detailText, snapshotItem = null) {
+            const entry = {
+                id: 'saudit-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+                timestamp: new Date().toISOString(),
+                actionType,
+                stickerNumber: stickerNum || '-',
+                houseNumber: houseNum || '-',
+                detail: detailText || '-',
+                actor: getActiveActorName(),
+                snapshot: snapshotItem ? JSON.parse(JSON.stringify(snapshotItem)) : null
+            };
+            stickerAuditLogs.unshift(entry);
+            if (stickerAuditLogs.length > 300) {
+                stickerAuditLogs = stickerAuditLogs.slice(0, 300);
+            }
+            window.renderStickerAuditLogs();
+        }
+
+        window.renderStickerAuditLogs = function() {
+            const box = document.getElementById('sticker-audit-container');
+            const info = document.getElementById('sticker-audit-info');
+            if (!box) return;
+            const q = (document.getElementById('sticker-audit-search')?.value || '').trim().toLowerCase();
+            const filtered = stickerAuditLogs.filter(item =>
+                !q ||
+                String(item.stickerNumber || '').toLowerCase().includes(q) ||
+                String(item.houseNumber || '').toLowerCase().includes(q) ||
+                String(item.detail || '').toLowerCase().includes(q) ||
+                String(item.actionType || '').toLowerCase().includes(q) ||
+                String(item.actor || '').toLowerCase().includes(q)
+            );
+            if (info) {
+                info.innerText = `แสดง ${filtered.length} รายการ (รวมทั้งหมด ${stickerAuditLogs.length} รายการ)`;
+            }
+            if (!filtered.length) {
+                box.innerHTML = `<div class="text-center text-gray-400 text-xs py-5">ยังไม่มีประวัติการเพิ่ม/แก้ไข/ยกเลิกสติกเกอร์</div>`;
+                return;
+            }
+            const badgeMap = {
+                'เพิ่มใหม่': 'bg-emerald-100 text-emerald-900 border-emerald-300',
+                'อัปเดตข้อมูล': 'bg-blue-100 text-blue-900 border-blue-300',
+                'ยกเลิกสิทธิ์': 'bg-red-100 text-red-900 border-red-300',
+                'เปิดใช้ใหม่': 'bg-teal-100 text-teal-900 border-teal-300',
+                'ลบรายการ': 'bg-amber-100 text-amber-950 border-amber-300'
+            };
+            box.innerHTML = filtered.slice(0, 120).map(log => {
+                const timeStr = new Date(log.timestamp).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' });
+                const badgeCls = badgeMap[log.actionType] || 'bg-gray-100 text-gray-800 border-gray-300';
+                return `
+                    <div class="p-2.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap justify-between items-start gap-2 text-xs">
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="px-2 py-0.5 rounded-full border font-extrabold text-[10px] ${badgeCls}">${esc(log.actionType)}</span>
+                                <span class="font-extrabold text-blue-950">🏷️ ${esc(log.stickerNumber)}</span>
+                                <span class="bg-white border px-2 py-0.5 rounded font-bold text-[11px]">🏠 ${esc(log.houseNumber)}</span>
+                                <span class="text-[10px] text-gray-500">🕒 ${esc(timeStr)} น. • โดย ${esc(log.actor)}</span>
+                            </div>
+                            <div class="text-[11px] text-gray-700">${esc(log.detail)}</div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        };
+
+        window.exportStickerAuditCSV = function() {
+            if (!stickerAuditLogs.length) {
+                return window.customDialog({ type: 'alert', title: 'ไม่มีประวัติ', message: 'ยังไม่มีประวัติการอัปเดตสติกเกอร์สำหรับ Export' });
+            }
+            let csv = csvRow(['วัน-เวลา', 'ประเภทการทำรายการ', 'เลขสติกเกอร์', 'บ้านเลขที่', 'รายละเอียดการเปลี่ยนแปลง', 'ผู้ดำเนินการ']);
+            stickerAuditLogs.forEach(log => {
+                csv += csvRow([
+                    new Date(log.timestamp).toLocaleString('th-TH'),
+                    log.actionType,
+                    log.stickerNumber,
+                    log.houseNumber,
+                    log.detail,
+                    log.actor
+                ]);
+            });
+            downloadCSV(csv, `sticker-history-${todayLocal()}.csv`);
+        };
+
+        window.clearStickerAuditLogs = async function() {
+            if (!stickerAuditLogs.length) return;
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: 'ล้างประวัติการอัปเดตสติกเกอร์',
+                message: `ต้องการลบประวัติการทำรายการสติกเกอร์ทั้งหมด (${stickerAuditLogs.length} รายการ) ใช่หรือไม่?`
+            });
+            if (!ok) return;
+            stickerAuditLogs = [];
+            autoSaveData('clearStickerAuditLogs');
+            window.renderStickerAuditLogs();
+            showToast('ล้างประวัติสติกเกอร์เรียบร้อย');
+        };
+
         window.setStickerFormStatus = function(status) {
-            document.getElementById('sticker-status-input').value = status;
+            const statusInput = document.getElementById('sticker-status-input');
+            if (statusInput) statusInput.value = status;
             const btnAct = document.getElementById('form-stk-status-active');
             const btnCan = document.getElementById('form-stk-status-cancelled');
             const cancelFields = document.getElementById('sticker-cancel-fields');
+            const cancelDateEl = document.getElementById('sticker-cancel-date-input');
             if (status === 'cancelled') {
-                btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-red-600 text-white transition flex items-center justify-center gap-1';
-                btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
+                if (btnCan) btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-red-600 text-white transition flex items-center justify-center gap-1';
+                if (btnAct) btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
                 cancelFields?.classList.remove('hidden');
+                if (cancelDateEl && !cancelDateEl.value) cancelDateEl.value = todayLocal();
             } else {
-                btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition flex items-center justify-center gap-1';
-                btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
+                if (btnAct) btnAct.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-emerald-600 text-white transition flex items-center justify-center gap-1';
+                if (btnCan) btnCan.className = 'flex-1 py-2 rounded-lg text-xs font-bold bg-white text-gray-600 border border-gray-200 transition flex items-center justify-center gap-1';
                 cancelFields?.classList.add('hidden');
             }
         };
 
+        window.resetStickerForm = function() {
+            const editIdEl = document.getElementById('sticker-edit-id');
+            if (editIdEl) editIdEl.value = '';
+            const numEl = document.getElementById('sticker-number-input');
+            if (numEl) numEl.value = '';
+            const plateEl = document.getElementById('sticker-plate-input');
+            if (plateEl) plateEl.value = '';
+            const recEl = document.getElementById('sticker-receiver-input');
+            if (recEl) recEl.value = '';
+            const dateEl = document.getElementById('sticker-date-input');
+            if (dateEl) dateEl.value = todayLocal();
+            const cancelDateEl = document.getElementById('sticker-cancel-date-input');
+            if (cancelDateEl) cancelDateEl.value = '';
+            const cancelNoteEl = document.getElementById('sticker-cancel-note-input');
+            if (cancelNoteEl) cancelNoteEl.value = '';
+            window.setStickerFormStatus('active');
+            document.getElementById('sticker-duplicate-warning')?.classList.add('hidden');
+            const titleEl = document.getElementById('sticker-form-title');
+            if (titleEl) titleEl.innerHTML = '<span>🏷️</span> บันทึกข้อมูลการรับ/ยกเลิกสิทธิ์สติกเกอร์จอดรถ';
+            const subBtn = document.getElementById('sticker-submit-btn');
+            if (subBtn) subBtn.innerHTML = '<span>💾</span> บันทึกข้อมูลการรับสติกเกอร์';
+            document.getElementById('sticker-cancel-edit-btn')?.classList.add('hidden');
+        };
+
+        window.editStickerRecord = function(id) {
+            const s = stickerRecords.find(item => item.id === id);
+            if (!s) return;
+            document.getElementById('sticker-edit-id').value = s.id;
+            document.getElementById('sticker-number-input').value = s.stickerNumber || '';
+            const filterEl = document.getElementById('sticker-house-filter');
+            if (filterEl) filterEl.value = '';
+            window.filterStickerHouseDropdown('');
+            const selEl = document.getElementById('sticker-house-select');
+            if (selEl) selEl.value = (s.houseNumber && s.houseNumber !== '-') ? normalizeHouse(s.houseNumber) : '';
+            document.getElementById('sticker-user-status').value = s.userStatus || 'เจ้าของร่วม';
+            document.getElementById('sticker-plate-input').value = (s.plate && s.plate !== '-') ? s.plate : '';
+            document.getElementById('sticker-receiver-input').value = (s.receiver && s.receiver !== '-') ? s.receiver : '';
+            document.getElementById('sticker-date-input').value = s.receiveDate || todayLocal();
+            document.getElementById('sticker-cancel-date-input').value = s.cancelDate || '';
+            document.getElementById('sticker-cancel-note-input').value = s.cancelNote || '';
+            window.setStickerFormStatus(s.status === 'cancelled' ? 'cancelled' : 'active');
+            window.showStickersForSelectedHouse(selEl?.value || '');
+            const titleEl = document.getElementById('sticker-form-title');
+            if (titleEl) titleEl.innerHTML = `<span>✏️</span> อัปเดตข้อมูลสติกเกอร์: ${esc(s.stickerNumber)}`;
+            const subBtn = document.getElementById('sticker-submit-btn');
+            if (subBtn) subBtn.innerHTML = `<span>💾</span> อัปเดตข้อมูลและบันทึกประวัติ (${esc(s.stickerNumber)})`;
+            document.getElementById('sticker-cancel-edit-btn')?.classList.remove('hidden');
+            document.getElementById('sticker-number-input')?.focus();
+        };
+
         window.handleSaveSticker = function(e) {
             e.preventDefault();
+            const editId = (document.getElementById('sticker-edit-id')?.value || '').trim();
             const stkNum = (document.getElementById('sticker-number-input')?.value || '').trim();
             const house = normalizeHouse(document.getElementById('sticker-house-select')?.value);
             const userStatus = document.getElementById('sticker-user-status')?.value || 'เจ้าของร่วม';
@@ -4562,13 +4765,20 @@
             const receiver = (document.getElementById('sticker-receiver-input')?.value || '').trim() || '-';
             const receiveDate = document.getElementById('sticker-date-input')?.value || todayLocal();
             const status = document.getElementById('sticker-status-input')?.value || 'active';
-            const cancelDate = document.getElementById('sticker-cancel-date-input')?.value || '';
-            const cancelNote = (document.getElementById('sticker-cancel-note-input')?.value || '').trim();
+            const cancelDate = status === 'cancelled'
+                ? (document.getElementById('sticker-cancel-date-input')?.value || todayLocal())
+                : '';
+            const cancelNote = status === 'cancelled'
+                ? ((document.getElementById('sticker-cancel-note-input')?.value || '').trim() || 'ยกเลิกสิทธิ์')
+                : '';
 
-            if (!stkNum) return;
+            if (!stkNum) {
+                return window.customDialog({ type: 'alert', title: 'ข้อมูลไม่ครบ', message: 'กรุณาระบุเลขสติกเกอร์' });
+            }
 
             if (status === 'active' && house && house !== '-') {
                 const existingActiveSticker = stickerRecords.find(s =>
+                    s.id !== editId &&
                     normalizeHouse(s.houseNumber) === house &&
                     s.status !== 'cancelled' &&
                     String(s.stickerNumber || '').toLowerCase() !== stkNum.toLowerCase()
@@ -4577,13 +4787,18 @@
                     return window.customDialog({
                         type: 'alert',
                         title: '❌ ไม่สามารถออกสติกเกอร์เพิ่มได้',
-                        message: `บ้านเลขที่ ${house} มีสติกเกอร์ใช้งานอยู่แล้ว (${existingActiveSticker.stickerNumber})\nกรุณายกเลิกสติกเกอร์เดิมก่อนออกใบใหม่`
+                        message: `บ้านเลขที่ ${house} มีสติกเกอร์ใช้งานอยู่แล้ว (${existingActiveSticker.stickerNumber})
+กรุณายกเลิกสติกเกอร์เดิมก่อนออกใบใหม่`
                     });
                 }
             }
 
-            captureStateSnapshot('บันทึกสติกเกอร์', stkNum);
-            const existingIdx = stickerRecords.findIndex(s => String(s.stickerNumber || '').toLowerCase() === stkNum.toLowerCase());
+            captureStateSnapshot(editId ? 'อัปเดตข้อมูลสติกเกอร์' : 'บันทึกสติกเกอร์', stkNum);
+            const existingIdx = editId
+                ? stickerRecords.findIndex(s => s.id === editId)
+                : stickerRecords.findIndex(s => String(s.stickerNumber || '').toLowerCase() === stkNum.toLowerCase());
+
+            const prevRecord = existingIdx !== -1 ? JSON.parse(JSON.stringify(stickerRecords[existingIdx])) : null;
             const obj = {
                 id: existingIdx !== -1 ? stickerRecords[existingIdx].id : ('stk-' + Date.now()),
                 stickerNumber: stkNum,
@@ -4594,19 +4809,46 @@
                 receiveDate,
                 status,
                 cancelDate,
-                cancelNote
+                cancelNote,
+                updatedAt: new Date().toISOString()
             };
 
-            if (existingIdx !== -1) stickerRecords[existingIdx] = obj;
-            else stickerRecords.unshift(obj);
+            if (existingIdx !== -1) {
+                stickerRecords[existingIdx] = obj;
+                const changes = [];
+                if (prevRecord.houseNumber !== obj.houseNumber) changes.push(`บ้านเลขที่ ${prevRecord.houseNumber} -> ${obj.houseNumber}`);
+                if (prevRecord.plate !== obj.plate) changes.push(`ทะเบียน ${prevRecord.plate} -> ${obj.plate}`);
+                if (prevRecord.userStatus !== obj.userStatus) changes.push(`สถานะผู้ใช้ ${prevRecord.userStatus} -> ${obj.userStatus}`);
+                if (prevRecord.receiver !== obj.receiver) changes.push(`ผู้รับ/หมายเหตุ -> ${obj.receiver}`);
+                if (prevRecord.status !== obj.status) {
+                    changes.push(obj.status === 'cancelled'
+                        ? `เปลี่ยนเป็นยกเลิก (${obj.cancelNote || '-'})`
+                        : 'เปลี่ยนเป็นใช้งานปกติ');
+                }
+                appendStickerAuditLog(
+                    'อัปเดตข้อมูล',
+                    stkNum,
+                    house,
+                    changes.length ? changes.join(' | ') : `อัปเดตข้อมูลทะเบียน ${plate} (${userStatus})`,
+                    obj
+                );
+            } else {
+                stickerRecords.unshift(obj);
+                appendStickerAuditLog(
+                    'เพิ่มใหม่',
+                    stkNum,
+                    house,
+                    `ลงทะเบียนสติกเกอร์ใหม่ ทะเบียน ${plate} • ${userStatus} • ผู้รับ: ${receiver} (${status === 'cancelled' ? 'ยกเลิก' : 'ใช้งานปกติ'})`,
+                    obj
+                );
+            }
 
             autoSaveData('saveSticker');
             updateMainUI();
             window.renderStickerList();
-            document.getElementById('sticker-number-input').value = '';
-            document.getElementById('sticker-plate-input').value = '';
+            window.resetStickerForm();
             window.showStickersForSelectedHouse(house);
-            showToast(`บันทึกสติกเกอร์ ${stkNum} เรียบร้อย`);
+            showToast(`บันทึกสติกเกอร์ ${stkNum} และเก็บประวัติเรียบร้อย`);
         };
 
         window.showStickersForSelectedHouse = function(houseVal) {
@@ -4619,43 +4861,75 @@
                 return;
             }
             const matched = stickerRecords.filter(s => normalizeHouse(s.houseNumber) === normH);
+            const roomLogs = stickerAuditLogs.filter(l => normalizeHouse(l.houseNumber) === normH).slice(0, 5);
             box.classList.remove('hidden');
-            if (!matched.length) {
-                box.innerHTML = `<div class="flex items-center justify-between text-xs"><span class="font-bold text-indigo-900">🏠 บ้านเลขที่ ${esc(normH)}:</span><span class="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold text-[11px]">✨ ยังไม่มีประวัติรับสติกเกอร์</span></div>`;
-                return;
-            }
-            box.innerHTML = matched.map(s => {
+
+            const listHtml = matched.length ? matched.map(s => {
                 const isCancelled = s.status === 'cancelled';
                 return `
                     <div class="bg-white border ${isCancelled ? 'border-red-200 bg-red-50/40' : 'border-indigo-200'} rounded-xl p-2.5 flex flex-wrap justify-between items-center gap-2 text-xs">
-                        <div class="flex items-center gap-2 flex-wrap">
-                            <span class="font-extrabold text-blue-900">🏷️ ${esc(s.stickerNumber)}</span>
-                            <span class="text-gray-700 font-semibold">🚗 ${esc(s.plate || '-')}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
-                                ${isCancelled ? '🚫 ยกเลิกแล้ว' : '✅ ใช้งานอยู่'}
-                            </span>
+                        <div class="space-y-0.5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-extrabold text-blue-900">🏷️ ${esc(s.stickerNumber)}</span>
+                                <span class="text-gray-700 font-semibold">🚗 ${esc(s.plate || '-')}</span>
+                                <span class="text-gray-600">👤 ${esc(s.userStatus || 'เจ้าของร่วม')}</span>
+                                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
+                                    ${isCancelled ? '🚫 ยกเลิกแล้ว' : '✅ ใช้งานอยู่'}
+                                </span>
+                            </div>
+                            <div class="text-[11px] text-gray-500">
+                                📅 รับวันที่: ${formatDateThai(s.receiveDate)} • ผู้รับ: ${esc(s.receiver || '-')}
+                                ${isCancelled ? `<span class="text-red-700 font-semibold"> • ยกเลิก ${formatDateThai(s.cancelDate)} (${esc(s.cancelNote || '-')})</span>` : ''}
+                            </div>
                         </div>
+                        <button type="button" onclick="window.editStickerRecord('${s.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-lg text-[11px]">✏️ แก้ไข</button>
                     </div>
                 `;
-            }).join('');
+            }).join('') : `<div class="flex items-center justify-between text-xs"><span class="font-bold text-indigo-900">🏠 บ้านเลขที่ ${esc(normH)}:</span><span class="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full font-bold text-[11px]">✨ ยังไม่มีประวัติรับสติกเกอร์</span></div>`;
+
+            const historyHtml = roomLogs.length ? `
+                <div class="pt-2 border-t border-indigo-200/80 space-y-1">
+                    <div class="text-[11px] font-bold text-indigo-950">🕘 ประวัติการอัปเดตของห้อง ${esc(normH)} ล่าสุด:</div>
+                    ${roomLogs.map(l => `
+                        <div class="text-[11px] text-gray-700 bg-white/80 px-2.5 py-1 rounded-lg border border-indigo-100 flex justify-between gap-2">
+                            <span><b>[${esc(l.actionType)}]</b> 🏷️ ${esc(l.stickerNumber)} — ${esc(l.detail)}</span>
+                            <span class="text-[10px] text-gray-400 shrink-0">${new Date(l.timestamp).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}</span>
+                        </div>
+                    `).join('')}
+                </div>
+            ` : '';
+
+            box.innerHTML = listHtml + historyHtml;
         };
 
         window.renderStickerList = function() {
             const container = document.getElementById('sticker-list-container');
+            const summaryEl = document.getElementById('sticker-stats-summary');
+            const activeCount = stickerRecords.filter(s => s.status !== 'cancelled').length;
+            const cancelledCount = stickerRecords.length - activeCount;
+            if (summaryEl) {
+                summaryEl.innerText = `ทั้งหมด ${stickerRecords.length} รายการ • ✅ ใช้งานปกติ ${activeCount} • 🚫 ยกเลิกแล้ว ${cancelledCount}`;
+            }
             if (!container) return;
             const q = (document.getElementById('sticker-search-input')?.value || '').trim().toLowerCase();
-            const filtered = stickerRecords.filter(s =>
-                !q ||
-                String(s.stickerNumber || '').toLowerCase().includes(q) ||
-                String(s.houseNumber || '').toLowerCase().includes(q) ||
-                String(s.plate || '').toLowerCase().includes(q)
-            );
+            const statusFilter = document.getElementById('sticker-status-filter')?.value || 'all';
+            const filtered = stickerRecords.filter(s => {
+                const isCancelled = s.status === 'cancelled';
+                if (statusFilter === 'active' && isCancelled) return false;
+                if (statusFilter === 'cancelled' && !isCancelled) return false;
+                return !q ||
+                    String(s.stickerNumber || '').toLowerCase().includes(q) ||
+                    String(s.houseNumber || '').toLowerCase().includes(q) ||
+                    String(s.plate || '').toLowerCase().includes(q) ||
+                    String(s.receiver || '').toLowerCase().includes(q);
+            });
             if (!filtered.length) {
                 container.innerHTML = `<div class="text-center text-gray-400 text-xs py-6">ไม่พบข้อมูลสติกเกอร์</div>`;
                 return;
             }
-            container.innerHTML = filtered.slice(0, 200).map(s => {
+            container.innerHTML = filtered.slice(0, 250).map(s => {
                 const isCancelled = s.status === 'cancelled';
+                const logCount = stickerAuditLogs.filter(l => String(l.stickerNumber || '').toLowerCase() === String(s.stickerNumber || '').toLowerCase()).length;
                 return `
                     <div class="p-3 rounded-xl border ${isCancelled ? 'bg-red-50/60 border-red-200' : 'bg-gray-50 border-gray-200'} flex flex-wrap justify-between items-center gap-2 text-xs">
                         <div class="space-y-0.5">
@@ -4663,12 +4937,19 @@
                                 <span class="font-extrabold text-blue-900">🏷️ ${esc(s.stickerNumber)}</span>
                                 <span class="bg-white border px-2 py-0.5 rounded font-bold">🏠 ${esc(s.houseNumber)}</span>
                                 <span class="text-gray-700 font-semibold">🚗 ${esc(s.plate)}</span>
+                                <span class="bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded font-semibold">${esc(s.userStatus || 'เจ้าของร่วม')}</span>
                                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${isCancelled ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-800'}">
                                     ${isCancelled ? '🚫 ยกเลิกแล้ว' : '✅ ใช้งานปกติ'}
                                 </span>
+                                ${logCount > 0 ? `<span class="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded font-semibold">🕘 ประวัติ ${logCount} ครั้ง</span>` : ''}
+                            </div>
+                            <div class="text-[11px] text-gray-500">
+                                📅 รับวันที่: ${formatDateThai(s.receiveDate)} • ผู้รับ/หมายเหตุ: ${esc(s.receiver || '-')}
+                                ${isCancelled ? `<span class="text-red-700 font-semibold"> • ยกเลิก: ${formatDateThai(s.cancelDate)} (${esc(s.cancelNote || '-')})</span>` : ''}
                             </div>
                         </div>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button type="button" onclick="window.editStickerRecord('${s.id}')" class="bg-blue-100 hover:bg-blue-200 text-blue-900 font-bold px-2.5 py-1 rounded-lg text-[11px]">✏️ แก้ไข</button>
                             ${isCancelled ? `
                                 <button type="button" onclick="window.reactivateSticker('${s.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]">เปิดใช้ใหม่</button>
                             ` : `
@@ -4695,30 +4976,83 @@
             const id = document.getElementById('cancel-modal-sticker-id').value;
             const s = stickerRecords.find(item => item.id === id);
             if (!s) return;
+            captureStateSnapshot('ยกเลิกสิทธิ์สติกเกอร์', s.stickerNumber);
             s.status = 'cancelled';
             s.cancelDate = document.getElementById('cancel-modal-date').value || todayLocal();
             s.cancelNote = document.getElementById('cancel-modal-note').value.trim() || 'ยกเลิกสิทธิ์';
+            s.updatedAt = new Date().toISOString();
+            appendStickerAuditLog(
+                'ยกเลิกสิทธิ์',
+                s.stickerNumber,
+                s.houseNumber,
+                `ยกเลิกสิทธิ์วันที่ ${formatDateThai(s.cancelDate)} • สาเหตุ: ${s.cancelNote} • ทะเบียน ${s.plate || '-'}`,
+                s
+            );
             autoSaveData('cancelSticker');
             window.closeCancelStickerModal();
             updateMainUI();
             window.renderStickerList();
-            showToast(`ยกเลิกสิทธิ์สติกเกอร์ ${s.stickerNumber} เรียบร้อย`);
+            showToast(`ยกเลิกสิทธิ์สติกเกอร์ ${s.stickerNumber} และบันทึกประวัติเรียบร้อย`);
         };
         window.reactivateSticker = function(id) {
             const s = stickerRecords.find(item => item.id === id);
             if (!s) return;
+            if (s.houseNumber && s.houseNumber !== '-') {
+                const normH = normalizeHouse(s.houseNumber);
+                const conflict = stickerRecords.find(other =>
+                    other.id !== s.id &&
+                    normalizeHouse(other.houseNumber) === normH &&
+                    other.status !== 'cancelled'
+                );
+                if (conflict) {
+                    return window.customDialog({
+                        type: 'alert',
+                        title: '❌ ไม่สามารถเปิดใช้งานซ้ำได้',
+                        message: `บ้านเลขที่ ${normH} มีสติกเกอร์ใบอื่นใช้งานอยู่แล้ว (${conflict.stickerNumber})
+กรุณายกเลิกใบปัจจุบันก่อนเปิดใช้ใบนี้`
+                    });
+                }
+            }
+            captureStateSnapshot('เปิดใช้งานสติกเกอร์ซ้ำ', s.stickerNumber);
+            const prevReason = s.cancelNote ? ` (เดิมยกเลิก: ${s.cancelNote})` : '';
             s.status = 'active';
+            s.cancelDate = '';
+            s.cancelNote = '';
+            s.updatedAt = new Date().toISOString();
+            appendStickerAuditLog(
+                'เปิดใช้ใหม่',
+                s.stickerNumber,
+                s.houseNumber,
+                `เปิดใช้งานสติกเกอร์กลับมาใช้งานปกติ • ทะเบียน ${s.plate || '-'}${prevReason}`,
+                s
+            );
             autoSaveData('reactivateSticker');
             updateMainUI();
             window.renderStickerList();
-            showToast(`เปิดใช้งานสติกเกอร์ ${s.stickerNumber} อีกครั้ง`);
+            showToast(`เปิดใช้งานสติกเกอร์ ${s.stickerNumber} และบันทึกประวัติเรียบร้อย`);
         };
-        window.deleteSticker = function(id) {
+        window.deleteSticker = async function(id) {
+            const target = stickerRecords.find(s => s.id === id);
+            if (!target) return;
+            const ok = await window.customDialog({
+                type: 'confirm',
+                title: '🗑️ ยืนยันการลบข้อมูลสติกเกอร์',
+                message: `ต้องการลบข้อมูลสติกเกอร์ "${target.stickerNumber}" (ห้อง ${target.houseNumber}) ใช่หรือไม่?`
+            });
+            if (!ok) return;
+            captureStateSnapshot('ลบข้อมูลสติกเกอร์', target.stickerNumber);
+            appendStickerAuditLog(
+                'ลบรายการ',
+                target.stickerNumber,
+                target.houseNumber,
+                `ลบข้อมูลสติกเกอร์ออกจากฐานข้อมูล • ทะเบียน ${target.plate || '-'} • ผู้รับ: ${target.receiver || '-'}`,
+                target
+            );
             stickerRecords = stickerRecords.filter(s => s.id !== id);
             autoSaveData('deleteSticker');
             updateMainUI();
             window.renderStickerList();
-            showToast('ลบข้อมูลสติกเกอร์เรียบร้อย');
+            showToast('ลบข้อมูลสติกเกอร์และบันทึกประวัติเรียบร้อย');
         };
         window.clearAllStickerData = async function() {
             if (!stickerRecords.length) return;
@@ -4729,6 +5063,12 @@
             });
             if (!ok) return;
             captureStateSnapshot('ล้างข้อมูลสติกเกอร์ทั้งหมด', `${stickerRecords.length} รายการ`);
+            appendStickerAuditLog(
+                'ลบรายการ',
+                'ทั้งหมด',
+                '-',
+                `ล้างข้อมูลสติกเกอร์ทั้งหมดออกจากระบบ (${stickerRecords.length} รายการ)`
+            );
             stickerRecords = [];
             autoSaveData('clearStickers');
             updateMainUI();
@@ -4736,14 +5076,27 @@
             showToast('ล้างข้อมูลฐานข้อมูลสติกเกอร์ทั้งหมดเรียบร้อย');
         };
         window.downloadStickerTemplate = () => {
-            const csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ']) +
-                        csvRow(['26-0001', '62/0001', 'เจ้าของร่วม', '1กข 9999', 'คุณสมชาย', todayLocal(), 'ใช้งานปกติ']);
+            const csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ', 'วันที่ยกเลิก', 'สาเหตุที่ยกเลิก']) +
+                        csvRow(['26-0001', '62/0001', 'เจ้าของร่วม', '1กข 9999', 'คุณสมชาย', todayLocal(), 'ใช้งานปกติ', '', '']);
             downloadCSV(csv, 'sticker-template.csv');
         };
         window.exportStickersCSV = () => {
-            let csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ']);
+            if (!stickerRecords.length) {
+                return window.customDialog({ type: 'alert', title: 'ไม่มีข้อมูล', message: 'ยังไม่มีข้อมูลสติกเกอร์สำหรับ Export' });
+            }
+            let csv = csvRow(['เลขสติกเกอร์', 'บ้านเลขที่', 'สถานะผู้ใช้', 'ทะเบียนรถ', 'ชื่อผู้รับ', 'วันที่รับ', 'สถานะ', 'วันที่ยกเลิก', 'สาเหตุที่ยกเลิก']);
             stickerRecords.forEach(s => {
-                csv += csvRow([s.stickerNumber, s.houseNumber, s.userStatus, s.plate, s.receiver, s.receiveDate, s.status]);
+                csv += csvRow([
+                    s.stickerNumber,
+                    s.houseNumber,
+                    s.userStatus,
+                    s.plate,
+                    s.receiver,
+                    s.receiveDate,
+                    s.status === 'cancelled' ? 'ยกเลิกแล้ว' : 'ใช้งานปกติ',
+                    s.cancelDate || '',
+                    s.cancelNote || ''
+                ]);
             });
             downloadCSV(csv, `stickers-${todayLocal()}.csv`);
         };
@@ -4765,15 +5118,25 @@
                     const receiveDate = String(r.receiveDate ?? r['วันที่รับ'] ?? todayLocal()).trim();
                     const statusRaw = String(r.status ?? r['สถานะ'] ?? 'active').toLowerCase();
                     const status = (statusRaw === 'cancelled' || statusRaw.includes('ยกเลิก')) ? 'cancelled' : 'active';
+                    const cancelDate = status === 'cancelled' ? String(r.cancelDate ?? r['วันที่ยกเลิก'] ?? '').trim() : '';
+                    const cancelNote = status === 'cancelled' ? String(r.cancelNote ?? r['สาเหตุที่ยกเลิก'] ?? '').trim() : '';
                     const existingIdx = stickerRecords.findIndex(s => String(s.stickerNumber).toLowerCase() === stkNum.toLowerCase());
                     const obj = {
                         id: existingIdx !== -1 ? stickerRecords[existingIdx].id : (`stk-${Date.now()}-${idx}`),
-                        stickerNumber: stkNum, houseNumber: house, userStatus, plate, receiver, receiveDate, status, cancelDate: '', cancelNote: ''
+                        stickerNumber: stkNum, houseNumber: house, userStatus, plate, receiver, receiveDate, status, cancelDate, cancelNote
                     };
                     if (existingIdx !== -1) stickerRecords[existingIdx] = obj;
                     else stickerRecords.push(obj);
                     count++;
                 });
+                if (count > 0) {
+                    appendStickerAuditLog(
+                        'อัปเดตข้อมูล',
+                        `นำเข้า ${count} รายการ`,
+                        '-',
+                        `นำเข้าข้อมูลสติกเกอร์จากไฟล์ "${file.name}" จำนวน ${count} รายการ`
+                    );
+                }
                 autoSaveData('importStickers');
                 updateMainUI();
                 window.renderStickerList();
