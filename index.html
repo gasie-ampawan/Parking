@@ -1437,6 +1437,8 @@
         let googleSheetUrl = ORIGINAL_SHEET_URL;
         let autoSyncIntervalSec = 10;
         let autoSyncTimer = null;
+        let dailyResetTimer = null;
+        let lastDailyResetKey = '';
         let isSyncingNow = false;
         let lastLocalSaveAt = 0;
         let cloudPushTimer = null;
@@ -1620,6 +1622,7 @@
                 houseConfig,
                 appUsers,
                 layouts,
+                lastDailyReset0600: lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '',
                 updatedAt: new Date().toISOString()
             };
         }
@@ -1736,7 +1739,22 @@
                 if (json && json.state) {
                     const st = json.state;
                     if (st.updatedAt) lastSyncedUpdatedAt = st.updatedAt;
-                    if (Array.isArray(st.parkings)) parkings = st.parkings;
+                    const localResetKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '';
+                    const cloudResetKey = String(st.lastDailyReset0600 || '');
+                    const today0600Key = getCurrent0600ResetKey();
+
+                    if (cloudResetKey && cloudResetKey > localResetKey) {
+                        lastDailyResetKey = cloudResetKey;
+                        try { localStorage.setItem(sk('last_daily_reset_0600'), cloudResetKey); } catch (err) {}
+                    }
+
+                    if (Array.isArray(st.parkings)) {
+                        if (localResetKey === today0600Key && cloudResetKey !== today0600Key) {
+                            // คงสถานะช่องจอดว่างหลังรอบเคลียร์ 06:00 น. ของวันนี้ไว้ ไม่ให้ข้อมูลเก่าบน Cloud มาทับ
+                        } else {
+                            parkings = st.parkings;
+                        }
+                    }
                     if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
                     if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
                     if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
@@ -4801,6 +4819,63 @@
             showToast(`ล้างหมุดในผัง ${lay.name} เรียบร้อย`);
         };
 
+        // ================= ระบบเคลียร์ข้อมูลรถจอดอัตโนมัติเวลา 06:00 น. =================
+        function getCurrent0600ResetKey(nowDate = new Date()) {
+            const d = new Date(nowDate);
+            if (d.getHours() < 6) {
+                d.setDate(d.getDate() - 1);
+            }
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}_06:00`;
+        }
+
+        window.checkAndRunDailyReset = function() {
+            const now = new Date();
+            if (now.getHours() < 6) return false;
+
+            const currentCycleKey = `${todayLocal()}_06:00`;
+            const savedKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '';
+            if (savedKey === currentCycleKey) return false;
+
+            const prevCount = Array.isArray(parkings) ? parkings.length : 0;
+            if (prevCount > 0) {
+                captureStateSnapshot(`เคลียร์ข้อมูลรถจอดอัตโนมัติรอบ 06:00 น. (${todayLocal()})`, `${prevCount} คัน`);
+            }
+
+            parkings = [];
+            lastDailyResetKey = currentCycleKey;
+            try {
+                localStorage.setItem(sk('last_daily_reset_0600'), currentCycleKey);
+            } catch (err) {}
+
+            autoSaveData('dailyReset0600');
+            updateMainUI();
+            updateLayoutUI();
+
+            const currentSpotInput = document.getElementById('input-spot')?.value;
+            if (currentSpotInput && currentAppMode === 'frontend') {
+                window.loadExistingSpotOccupant(currentSpotInput);
+            }
+
+            if (prevCount > 0) {
+                showToast(`🌅 เคลียร์ข้อมูลรถจอดรอบเช้า 06:00 น. (${prevCount} คัน) เรียบร้อยแล้ว`);
+            }
+            return true;
+        };
+
+        window.startDailyResetScheduler = function() {
+            if (dailyResetTimer) {
+                clearInterval(dailyResetTimer);
+                dailyResetTimer = null;
+            }
+            window.checkAndRunDailyReset();
+            dailyResetTimer = setInterval(() => {
+                window.checkAndRunDailyReset();
+            }, 30000);
+        };
+
         // ================= การเริ่มต้นระบบ (Initialization) =================
         function initHouseNumberOptions() {
             const list = [];
@@ -4868,6 +4943,7 @@
                     if (st.houseConfig && typeof st.houseConfig === 'object') houseConfig = st.houseConfig;
                     if (typeof st.feeThreshold === 'number') feeThreshold = st.feeThreshold;
                     if (typeof st.feeMonthlyRate === 'number') feeMonthlyRate = st.feeMonthlyRate;
+                    if (st.lastDailyReset0600) lastDailyResetKey = String(st.lastDailyReset0600);
                 }
 
                 const savedUsers = localStorage.getItem(sk('users_v3'));
@@ -4913,10 +4989,14 @@
                 window.loadExistingSpotOccupant(restoredSpot);
             }
 
+            window.startDailyResetScheduler();
             window.startAutoSyncTimer();
             window.syncFromGoogleSheets(false);
             document.addEventListener('visibilitychange', () => {
-                if (!document.hidden) window.syncFromGoogleSheets(false);
+                if (!document.hidden) {
+                    window.checkAndRunDailyReset();
+                    window.syncFromGoogleSheets(false);
+                }
             });
         }
 
