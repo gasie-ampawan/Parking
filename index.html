@@ -1110,9 +1110,34 @@
                     </div>
 
                     <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 space-y-2.5 text-xs">
-                        <div class="font-bold text-emerald-950 flex items-center gap-1.5">
-                            <span>🔔</span> ตั้งค่าการแจ้งเตือนอัตโนมัติ (Telegram Bot / LINE Webhook ผ่าน Google Apps Script)
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <span class="font-bold text-emerald-950 flex items-center gap-1.5">
+                                <span>🔔</span> ตั้งค่าการแจ้งเตือนอัตโนมัติ (Telegram Bot / LINE Webhook ผ่าน Google Apps Script)
+                            </span>
+                            <button type="button" onclick="window.toggleChatIdHelper()" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px] shadow-sm transition">
+                                🔍 วิธีหา / ดึง Group Chat ID อัตโนมัติ
+                            </button>
                         </div>
+
+                        <!-- กล่องตัวช่วยค้นหา Telegram Chat ID / Group ID อัตโนมัติ -->
+                        <div id="tg-chatid-helper-box" class="hidden bg-white border border-sky-200 rounded-xl p-3 space-y-2.5 text-xs animate-fade-in">
+                            <div class="font-bold text-sky-950">📌 ขั้นตอนดึง Telegram Group Chat ID อัตโนมัติ:</div>
+                            <ol class="list-decimal list-inside text-[11px] text-gray-700 space-y-1">
+                                <li>นำ <b>Bot Token</b> (ที่ได้จาก <code>@BotFather</code>) มากรอกในช่องด้านล่าง</li>
+                                <li>ดึง Bot เข้าไปในกลุ่ม Telegram ที่ต้องการ แล้วพิมพ์ข้อความอะไรก็ได้ 1 ครั้งในกลุ่ม (เช่น <code>/start</code> หรือ <code>test</code>)</li>
+                                <li>กดปุ่ม <b>"🔎 ค้นหา Group ID จาก Bot อัตโนมัติ"</b> ระบบจะดึงรายชื่อกลุ่มและเลข Chat ID มาให้คลิกเลือกทันที</li>
+                            </ol>
+                            <div class="flex flex-wrap gap-2 pt-1">
+                                <button type="button" onclick="window.fetchTelegramGroupIds()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-3 py-1.5 rounded-lg text-[11px] shadow-sm transition">
+                                    🔎 ค้นหา Group ID จาก Bot อัตโนมัติ
+                                </button>
+                                <button type="button" onclick="window.sendTestTelegramMessage()" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-3 py-1.5 rounded-lg text-[11px] shadow-sm transition">
+                                    📨 ทดสอบส่งข้อความเข้า Telegram
+                                </button>
+                            </div>
+                            <div id="tg-detected-chats-list" class="space-y-1.5"></div>
+                        </div>
+
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <div>
                                 <label class="block font-semibold text-gray-700 mb-1">Telegram Bot Token (ถ้าใช้ Telegram)</label>
@@ -1120,7 +1145,12 @@
                             </div>
                             <div>
                                 <label class="block font-semibold text-gray-700 mb-1">Telegram Chat ID / Group ID</label>
-                                <input type="text" id="setting-tg-chatid" placeholder="เช่น -1001234567890" class="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-[11px] outline-none">
+                                <div class="flex gap-1.5">
+                                    <input type="text" id="setting-tg-chatid" placeholder="เช่น -1001234567890" class="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-[11px] outline-none">
+                                    <button type="button" onclick="window.fetchTelegramGroupIds()" title="ดึง Group ID อัตโนมัติ" class="bg-sky-600 hover:bg-sky-700 text-white font-bold px-2.5 rounded-xl text-[11px] shrink-0 transition">
+                                        🔍 ดึง ID
+                                    </button>
+                                </div>
                             </div>
                             <div class="sm:col-span-2">
                                 <label class="block font-semibold text-gray-700 mb-1">LINE Messaging API Channel Access Token + Group/User ID (คั่นด้วย | เช่น TOKEN|USER_ID)</label>
@@ -3909,6 +3939,146 @@
             showToast('บันทึกการตั้งค่าแจ้งเตือน Telegram / LINE เรียบร้อย!');
         };
 
+        window.toggleChatIdHelper = function() {
+            document.getElementById('tg-chatid-helper-box')?.classList.toggle('hidden');
+        };
+
+        window.fetchTelegramGroupIds = async function() {
+            const token = (document.getElementById('setting-tg-token')?.value || '').trim();
+            const listBox = document.getElementById('tg-detected-chats-list');
+            document.getElementById('tg-chatid-helper-box')?.classList.remove('hidden');
+
+            if (!token) {
+                return window.customDialog({
+                    type: 'alert',
+                    title: 'กรุณากรอก Bot Token ก่อน',
+                    message: 'กรุณานำ Bot Token จาก @BotFather มาใส่ในช่อง Telegram Bot Token ก่อนกดค้นหา Group ID'
+                });
+            }
+
+            if (listBox) {
+                listBox.innerHTML = `<div class="text-sky-700 font-semibold py-1">⏳ กำลังค้นหารายชื่อแชทและกลุ่มจาก Telegram Bot...</div>`;
+            }
+
+            try {
+                const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?limit=30`);
+                const data = await res.json();
+                if (!data || !data.ok) {
+                    throw new Error(data?.description || 'Token ไม่ถูกต้องหรือไม่สามารถเชื่อมต่อ Telegram API ได้');
+                }
+
+                const chatMap = new Map();
+                (data.result || []).forEach(upd => {
+                    const msgObj = upd.message || upd.edited_message || upd.channel_post || upd.my_chat_member;
+                    const chat = msgObj?.chat;
+                    if (chat && chat.id !== undefined) {
+                        const title = chat.title || [chat.first_name, chat.last_name].filter(Boolean).join(' ') || chat.username || 'ไม่ระบุชื่อ';
+                        chatMap.set(String(chat.id), {
+                            id: String(chat.id),
+                            title,
+                            type: chat.type || 'unknown'
+                        });
+                    }
+                });
+
+                const chats = Array.from(chatMap.values());
+                if (!chats.length) {
+                    if (listBox) {
+                        listBox.innerHTML = `<div class="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900">⚠️ ยังไม่พบข้อความล่าสุดใน Bot กรุณาดึง Bot เข้ากลุ่มแล้วพิมพ์ข้อความ <b>/start</b> ในกลุ่ม 1 ครั้ง จากนั้นกดค้นหาใหม่อีกครั้ง</div>`;
+                    }
+                    return;
+                }
+
+                if (listBox) {
+                    listBox.innerHTML = `
+                        <div class="text-[11px] font-bold text-emerald-800 pt-1">✅ พบ ${chats.length} ห้องแชท/กลุ่ม (คลิกเลือกเพื่อใส่ลงช่อง Chat ID):</div>
+                        ${chats.map(c => `
+                            <div class="p-2 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap justify-between items-center gap-2">
+                                <div>
+                                    <span class="font-bold text-gray-900">${esc(c.title)}</span>
+                                    <span class="text-[10px] bg-white border px-1.5 py-0.5 rounded ml-1">${esc(c.type)}</span>
+                                    <span class="font-mono font-extrabold text-indigo-800 block">ID: ${esc(c.id)}</span>
+                                </div>
+                                <button type="button" onclick="window.applyDetectedChatId('${esc(c.id)}')" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg text-[11px]">
+                                    ✓ เลือก ID นี้
+                                </button>
+                            </div>
+                        `).join('')}
+                    `;
+                }
+            } catch (err) {
+                if (listBox) {
+                    listBox.innerHTML = `<div class="p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-700">❌ เกิดข้อผิดพลาด: ${esc(err.message || err)}</div>`;
+                }
+            }
+        };
+
+        window.applyDetectedChatId = function(chatId) {
+            const input = document.getElementById('setting-tg-chatid');
+            if (input) input.value = chatId;
+            showToast(`เลือก Group/Chat ID: ${chatId} เรียบร้อย (อย่าลืมกดบันทึกการตั้งค่า)`);
+        };
+
+        window.sendTestTelegramMessage = async function() {
+            const token = (document.getElementById('setting-tg-token')?.value || '').trim();
+            const chatId = (document.getElementById('setting-tg-chatid')?.value || '').trim();
+            if (!token || !chatId) {
+                return window.customDialog({
+                    type: 'alert',
+                    title: 'ข้อมูลไม่ครบ',
+                    message: 'กรุณากรอกทั้ง Telegram Bot Token และ Chat ID / Group ID ก่อนทดสอบส่งข้อความ'
+                });
+            }
+            try {
+                const res = await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        chat_id: chatId,
+                        text: `✅ ทดสอบการเชื่อมต่อแจ้งเตือนสำเร็จ! (${new Date().toLocaleString('th-TH')})`
+                    })
+                });
+                const json = await res.json();
+                if (json && json.ok) {
+                    showToast('📨 ส่งข้อความทดสอบเข้า Telegram สำเร็จ!');
+                } else {
+                    window.customDialog({
+                        type: 'alert',
+                        title: 'ส่งข้อความไม่สำเร็จ',
+                        message: json?.description || 'ไม่สามารถส่งข้อความได้ กรุณาตรวจสอบสิทธิ์ของ Bot ในกลุ่ม'
+                    });
+                }
+            } catch (err) {
+                window.customDialog({
+                    type: 'alert',
+                    title: 'ไม่สามารถเชื่อมต่อ Telegram ได้',
+                    message: String(err.message || err)
+                });
+            }
+        };
+
+        window.copyAppsScript = function() {
+            const scriptCode = getGoogleAppsScriptCode();
+            const box = document.getElementById('apps-script-code-box');
+            if (box) box.value = scriptCode;
+
+            const ta = document.createElement('textarea');
+            ta.value = scriptCode;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            ta.setSelectionRange(0, ta.value.length);
+            try {
+                document.execCommand('copy');
+                showToast('คัดลอกโค้ด Google Apps Script (V3.9.14 + Daily JSON Drive) เรียบร้อย!');
+            } catch (err) {
+                document.getElementById('apps-script-preview-wrap')?.classList.remove('hidden');
+                showToast('กรุณากด Ctrl+C เพื่อคัดลอกโค้ดในกล่องด้านล่าง');
+            }
+            document.body.removeChild(ta);
+        };
+
         window.toggleAppsScriptBox = function() {
             const wrap = document.getElementById('apps-script-preview-wrap');
             const box = document.getElementById('apps-script-code-box');
@@ -3921,12 +4091,11 @@
 
         function getGoogleAppsScriptCode() {
             return [
-                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 (High-Speed Drive + Daily JSON + Auto Cleanup + Notify) ===",
+                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 ===",
                 "const STATE_SHEET_NAME = 'AppState_DB';",
                 "const DRIVE_FOLDER_NAME = 'APW_Parking_Cloud_Storage';",
                 "const STATE_FILE_NAME = 'parking_master_state.json';",
                 "const DAILY_BACKUP_PREFIX = 'parking-backup-';",
-                "const BACKUP_RETENTION_DAYS = 45;",
                 "",
                 "function getOrCreateStorageFolder_() {",
                 "  var folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);",
@@ -4003,54 +4172,7 @@
                 "    } else {",
                 "      folder.createFile(dailyFileName, jsonContent, MimeType.PLAIN_TEXT);",
                 "    }",
-                "    cleanupOldDailyBackups_(folder);",
-                "  } catch (err) {",
-                "    Logger.log('saveDailyBackupJsonToDrive_ error: ' + err);",
-                "  }",
-                "}",
-                "",
-                "function cleanupOldDailyBackups_(folder) {",
-                "  try {",
-                "    var cutoffMs = Date.now() - (BACKUP_RETENTION_DAYS * 86400000);",
-                "    var allFiles = folder.getFiles();",
-                "    while (allFiles.hasNext()) {",
-                "      var f = allFiles.next();",
-                "      var name = f.getName();",
-                "      if (name && name.indexOf(DAILY_BACKUP_PREFIX) === 0 && f.getDateCreated().getTime() < cutoffMs) {",
-                "        f.setTrashed(true);",
-                "      }",
-                "    }",
-                "  } catch (err) {}",
-                "}",
-                "",
-                "function sendExternalNotification_(state, actionName) {",
-                "  if (!state || !state.notifyConfig) return;",
-                "  var cfg = state.notifyConfig;",
-                "  if (!cfg.tgToken && !cfg.lineToken) return;",
-                "  if (actionName !== 'dailyReset1800' && actionName !== 'clampCar') return;",
-                "  var msg = actionName === 'dailyReset1800'",
-                "    ? '🌆 ระบบบันทึกรถจอดค้างคืน: เคลียร์ข้อมูลรถจอดรอบ 18:00 น. (' + getBangkokDateKey_() + ') และสำรองไฟล์ JSON เรียบร้อยแล้ว'",
-                "    : '🚨 แจ้งเตือนล็อกล้อรถยนต์ในโครงการ กรุณาตรวจสอบรายละเอียดในระบบหลังบ้าน';",
-                "  try {",
-                "    if (cfg.tgToken && cfg.tgChatId) {",
-                "      UrlFetchApp.fetch('https://api.telegram.org/bot' + cfg.tgToken + '/sendMessage', {",
-                "        method: 'post',",
-                "        contentType: 'application/json',",
-                "        payload: JSON.stringify({ chat_id: cfg.tgChatId, text: msg }),",
-                "        muteHttpExceptions: true",
-                "      });",
-                "    }",
-                "    if (cfg.lineToken && cfg.lineToken.indexOf('|') !== -1) {",
-                "      var parts = cfg.lineToken.split('|');",
-                "      UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {",
-                "        method: 'post',",
-                "        headers: { 'Authorization': 'Bearer ' + parts[0].trim() },",
-                "        contentType: 'application/json',",
-                "        payload: JSON.stringify({ to: parts[1].trim(), messages: [{ type: 'text', text: msg }] }),",
-                "        muteHttpExceptions: true",
-                "      });",
-                "    }",
-                "  } catch (err) {}",
+                "  } catch (err) { Logger.log('saveDailyBackupJsonToDrive_ error: ' + err); }",
                 "}",
                 "",
                 "function doGet(e) {",
@@ -4081,7 +4203,6 @@
                 "      var cleanState = offloadLayoutImagesToDrive_(folder, body.state);",
                 "      saveStateToDrive_(folder, cleanState);",
                 "      saveDailyBackupJsonToDrive_(folder, cleanState);",
-                "      sendExternalNotification_(cleanState, body.action || '');",
                 "      var ss = SpreadsheetApp.getActiveSpreadsheet();",
                 "      syncReadableSheets_(ss, cleanState);",
                 "    }",
@@ -4267,10 +4388,6 @@
             const targetSheetUrl = customCloneUrl || googleSheetUrl || ORIGINAL_SHEET_URL;
             const layoutMode = document.querySelector('input[name="clone-layout-mode"]:checked')?.value || 'all';
 
-            if (customCloneUrl && !/^https:\/\/script\.google\.com\//i.test(customCloneUrl)) {
-                showToast('⚠️ รูปแบบ URL ไม่ใช่ลิงก์ Google Apps Script มาตรฐาน แต่ระบบจะฝังค่าตามที่ระบุให้');
-            }
-
             let layoutsToEmbed = [];
             if (layoutMode === 'single') {
                 const defaultPins = [];
@@ -4289,7 +4406,6 @@
             }
 
             const cloneDoc = document.documentElement.cloneNode(true);
-
             const titleEl = cloneDoc.querySelector('title');
             if (titleEl) titleEl.textContent = `${projectName} - ${projectSub} (V${APP_VERSION})`;
             const mainTitleEl = cloneDoc.querySelector('#app-main-title');
@@ -4453,13 +4569,7 @@
             }
 
             captureStateSnapshot('เพิ่มผู้ใช้งานใหม่', `${name} (${username})`);
-            appUsers.push({
-                id: 'u-' + Date.now(),
-                name,
-                username,
-                password,
-                role
-            });
+            appUsers.push({ id: 'u-' + Date.now(), name, username, password, role });
 
             try { localStorage.setItem(sk('users_local_lock'), 'true'); } catch (err) {}
             autoSaveData('addUser');
@@ -4494,7 +4604,6 @@
                 appUsers[idx] = { ...appUsers[idx], name, username, password, role };
                 if (currentLoggedUser && currentLoggedUser.id === id) {
                     currentLoggedUser = appUsers[idx];
-                    try { localStorage.setItem(sk('logged_user_v3'), JSON.stringify(currentLoggedUser)); } catch (err) {}
                     const lbl = document.getElementById('current-logged-user');
                     if (lbl) lbl.innerText = `${currentLoggedUser.name} (${currentLoggedUser.role})`;
                 }
@@ -4709,9 +4818,9 @@
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
-            window.clearCarPhotoPreview();
             const dateEl = document.getElementById('input-date');
             if (dateEl) dateEl.value = todayLocal();
+            window.clearCarPhotoPreview();
             const submitBtnText = document.getElementById('btn-submit-text');
             if (submitBtnText) submitBtnText.innerText = 'บันทึกข้อมูลรถจอดทันที';
             document.getElementById('existing-occupant-panel')?.classList.add('hidden');
