@@ -289,6 +289,7 @@
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <button type="button" onclick="window.setStickerPreset('รถ Visitor')" class="text-[10px] bg-purple-100 hover:bg-purple-200 text-purple-900 font-bold px-2 py-0.5 rounded-md transition">🚗 รถ Visitor</button>
                                 <button type="button" onclick="window.setStickerPreset('ไม่มีสติกเกอร์')" class="text-[10px] bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded-md transition">🚫 ไม่มีสติกเกอร์</button>
+                                <button type="button" onclick="window.setStickerPreset('เลขสติกเกอร์ไม่ชัดเจน')" class="text-[10px] bg-cyan-100 hover:bg-cyan-200 text-cyan-900 font-bold px-2 py-0.5 rounded-md transition">🔍 เลขสติกเกอร์ไม่ชัดเจน</button>
                                 <span id="sticker-lookup-badge" class="hidden text-[10px] font-bold px-2 py-0.5 rounded-md"></span>
                             </div>
                         </div>
@@ -3082,6 +3083,15 @@
                     label: 'จอดค้างข้ามวัน'
                 };
             }
+            if (r.includes('รอตรวจสอบ') || r.includes('ไม่ชัดเจน')) {
+                return {
+                    cardBorder: 'border-cyan-400 bg-cyan-50/40',
+                    stripeBg: 'bg-cyan-700 text-white',
+                    badgeClass: 'bg-cyan-100 text-cyan-950 border-cyan-300',
+                    icon: '🔍',
+                    label: 'รายการรอตรวจสอบ'
+                };
+            }
             return {
                 cardBorder: 'border-orange-400 bg-orange-50/40',
                 stripeBg: 'bg-orange-600 text-white',
@@ -3121,7 +3131,7 @@
 
             parkings.forEach(p => {
                 const stkLower = String(p.sticker || '').trim().toLowerCase();
-                if (stkLower && stkLower !== '-' && stkLower !== 'ไม่มีสติกเกอร์' && stkLower !== 'รถ visitor') {
+                if (stkLower && stkLower !== '-' && stkLower !== 'ไม่มีสติกเกอร์' && stkLower !== 'รถ visitor' && stkLower !== 'เลขสติกเกอร์ไม่ชัดเจน') {
                     stkCountMap[stkLower] = stkCountMap[stkLower] || [];
                     stkCountMap[stkLower].push(p);
                 }
@@ -3137,7 +3147,9 @@
                 const stkLower = String(p.sticker || '').trim().toLowerCase();
                 const house = normalizeHouse(p.houseNumber);
 
-                if (!stkLower || stkLower === '-' || stkLower === 'ไม่มีสติกเกอร์') {
+                if (stkLower === 'เลขสติกเกอร์ไม่ชัดเจน') {
+                    reasons.push('รายการรอตรวจสอบ (เลขสติกเกอร์ไม่ชัดเจน)');
+                } else if (!stkLower || stkLower === '-' || stkLower === 'ไม่มีสติกเกอร์') {
                     reasons.push('ไม่มีสติกเกอร์');
                 }
                 const dbStk = stickerRecords.find(s => String(s.stickerNumber || '').trim().toLowerCase() === stkLower);
@@ -3180,8 +3192,9 @@
                 panel.innerHTML = `
                     <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-md border-2 border-slate-700 space-y-2.5">
                         <div class="flex flex-wrap justify-between items-center gap-2">
-                            <div class="font-extrabold text-sm">🚨 แถบแยกสีรถใช้สิทธิ์ผิดปกติ (${anomalies.length} คัน)</div>
+                            <div class="font-extrabold text-sm">🚨 แถบแยกสีรถใช้สิทธิ์ผิดปกติ / รอตรวจสอบ (${anomalies.length} คัน)</div>
                             <div class="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                                <span class="px-2 py-0.5 rounded-full bg-cyan-700 text-white">🔍 รอตรวจสอบ</span>
                                 <span class="px-2 py-0.5 rounded-full bg-orange-600 text-white">🟧 ไม่มีสติกเกอร์</span>
                                 <span class="px-2 py-0.5 rounded-full bg-purple-700 text-white">🟪 สติกเกอร์ซ้ำ</span>
                                 <span class="px-2 py-0.5 rounded-full bg-amber-600 text-white">🟨 บ้านเลขที่ซ้ำ</span>
@@ -3435,7 +3448,7 @@
 
             const msgs = [];
             const stkLower = stickerVal.toLowerCase();
-            if (stickerVal && stkLower !== 'ไม่มีสติกเกอร์' && stkLower !== 'รถ visitor') {
+            if (stickerVal && stkLower !== 'ไม่มีสติกเกอร์' && stkLower !== 'รถ visitor' && stkLower !== 'เลขสติกเกอร์ไม่ชัดเจน') {
                 const dbStk = stickerRecords.find(s => String(s.stickerNumber || '').toLowerCase() === stkLower);
                 if (dbStk?.status === 'cancelled') msgs.push(`🚫 สติกเกอร์ ${stickerVal} ถูกยกเลิกสิทธิ์แล้ว`);
                 if (dbStk?.expiryDate && dbStk.expiryDate < todayLocal()) {
