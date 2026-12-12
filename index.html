@@ -48,7 +48,7 @@
                     </div>
                     <div class="flex items-center gap-1.5 mt-0.5">
                         <span id="status-dot" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                        <p id="sync-status" class="text-[11px] text-blue-200 font-light">⚡ พร้อมทำงาน • ซิงค์อัตโนมัติ</p>
+                        <p id="sync-status" class="text-[11px] text-blue-200 font-light">⚡ พร้อมทำงาน • ซิงค์อัตโนมัติ (รีเซ็ต 18:00 น.)</p>
                     </div>
                 </div>
             </div>
@@ -244,8 +244,11 @@
                 <div class="mt-3 pt-2.5 border-t border-gray-100">
                     <div class="flex flex-wrap justify-between items-center gap-2 mb-1.5">
                         <span class="text-[11px] font-bold text-gray-600">🔢 หรือคลิกเลือกจากปุ่มหมายเลขช่องจอดอัตโนมัติ:</span>
-                        <div class="flex items-center gap-2">
-                            <span class="text-[10px] text-gray-400">เขียว = ว่าง | แดง = มีรถจอด</span>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[10px] text-gray-400">เขียว = ว่าง | แดง = มีรถจอด (เคลียร์ 18:00 น.)</span>
+                            <button type="button" onclick="window.selectNextAvailableSpot()" class="text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-0.5 rounded-md shadow-sm transition">
+                                ⚡ ช่องว่างถัดไป
+                            </button>
                             <button type="button" onclick="window.resetToOriginalLayouts()" class="text-[10px] bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold px-2 py-0.5 rounded-md transition">
                                 🔄 โหลดผังต้นฉบับ
                             </button>
@@ -308,6 +311,24 @@
                         <label class="block text-xs font-semibold text-gray-600 mb-1">ผู้บันทึกข้อมูล <span class="text-red-500">*</span></label>
                         <input type="text" id="input-recorder" oninput="window.saveDraftForm()" required placeholder="ชื่อเจ้าหน้าที่ / รหัสพนักงาน" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-medium">
                     </div>
+                    <div class="sm:col-span-2 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                        <div class="flex flex-wrap justify-between items-center gap-2">
+                            <label class="text-xs font-semibold text-gray-700 flex items-center gap-1.5">
+                                <span>📸</span> แนบรูปถ่ายรถ / ป้ายทะเบียน (ไม่บังคับ • บีบอัดภาพอัตโนมัติ)
+                            </label>
+                            <div class="flex items-center gap-1.5">
+                                <label class="bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-lg text-xs cursor-pointer shadow-sm transition flex items-center gap-1">
+                                    <span>📷 ถ่ายรูป / เลือกภาพ</span>
+                                    <input type="file" id="input-photo-file" accept="image/*" capture="environment" onchange="window.handleCarPhotoUpload(event)" class="hidden">
+                                </label>
+                                <button type="button" id="btn-clear-car-photo" onclick="window.clearCarPhotoPreview()" class="hidden bg-red-100 hover:bg-red-200 text-red-700 font-bold px-2.5 py-1.5 rounded-lg text-xs transition">
+                                    🗑️ ลบรูป
+                                </button>
+                            </div>
+                        </div>
+                        <input type="hidden" id="input-photo-data" value="">
+                        <div id="car-photo-preview-box" class="hidden pt-1"></div>
+                    </div>
                 </div>
 
                 <div class="flex justify-between items-center text-[11px] text-gray-500 bg-gray-50 px-3 py-2 rounded-xl border border-gray-100">
@@ -332,7 +353,7 @@
             <div class="flex flex-wrap justify-between items-center gap-2 bg-white p-4 rounded-2xl shadow-sm border border-gray-200">
                 <div>
                     <h2 class="font-bold text-gray-800 text-sm">รายการรถจอดค้างคืนปัจจุบัน</h2>
-                    <p class="text-xs text-gray-500">แสดงข้อมูลรถที่กำลังจอดอยู่ในพื้นที่ทั้งหมด</p>
+                    <p class="text-xs text-gray-500">แสดงข้อมูลรถที่กำลังจอดอยู่ในพื้นที่ทั้งหมด (รีเซ็ตช่องจอดหน้าบ้านทุกวัน 18:00 น.)</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <button type="button" onclick="window.exportAnomaliesCSV()" class="bg-red-600 hover:bg-red-700 text-white text-xs font-bold px-3 py-2.5 rounded-xl shadow-sm flex items-center gap-1.5 transition">
@@ -511,6 +532,11 @@
                     <div>
                         <label class="block text-xs font-semibold text-gray-700 mb-1">วันที่รับสติกเกอร์ <span class="text-red-500">*</span></label>
                         <input type="date" id="sticker-date-input" required class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-medium">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-gray-700 mb-1">วันหมดอายุสติกเกอร์ (ถ้ามี)</label>
+                        <input type="date" id="sticker-expiry-input" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-medium">
                     </div>
 
                     <div>
@@ -992,9 +1018,12 @@
                             <h2 class="font-bold text-emerald-900 text-sm flex items-center gap-2">
                                 <span>💾</span> สำรองและกู้คืนฐานข้อมูลทั้งระบบ (Full Backup / Restore JSON)
                             </h2>
-                            <p class="text-xs text-gray-600 mt-0.5">ดาวน์โหลดข้อมูลทั้งหมด (รถจอด, สติกเกอร์, ค่าส่วนกลาง, QR Mapping, ผังลานจอด, รายชื่อสมาชิก) เก็บเป็นไฟล์ JSON</p>
+                            <p class="text-xs text-gray-600 mt-0.5">ระบบบันทึกไฟล์สำรอง `.json` รายวันให้อัตโนมัติ (ทั้งในเครื่องและ Google Drive) และสามารถดาวน์โหลดหรือกู้คืนย้อนหลังได้ทันที</p>
                         </div>
                         <div class="flex flex-wrap gap-2">
+                            <button type="button" onclick="window.saveDailyJsonBackup({ forceDownload: true })" class="bg-teal-600 hover:bg-teal-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-sm transition">
+                                📅 บันทึกไฟล์รายวัน (.json)
+                            </button>
                             <button type="button" onclick="window.exportFullBackupJSON()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-sm transition">
                                 ⬇️ Backup ข้อมูลทั้งหมด (.json)
                             </button>
@@ -1012,7 +1041,7 @@
                             <h2 class="font-bold text-amber-900 text-sm flex items-center gap-2">
                                 <span>⏪</span> ประวัติการแก้ไขและย้อนกลับข้อมูล (Undo / Restore Point)
                             </h2>
-                            <p class="text-xs text-gray-600 mt-0.5">สำรองจุดย้อนกลับอัตโนมัติทุกครั้งก่อนเพิ่ม แก้ไข หรือลบข้อมูล</p>
+                            <p class="text-xs text-gray-600 mt-0.5">สำรองจุดย้อนกลับอัตโนมัติทุกครั้งก่อนเพิ่ม แก้ไข ลบข้อมูล หรือก่อนเคลียร์รอบ 18:00 น.</p>
                         </div>
                         <div class="flex gap-1.5">
                             <button type="button" onclick="window.createManualSnapshot()" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-3 py-2 rounded-xl text-xs transition">
@@ -1079,9 +1108,35 @@
                         </div>
                     </div>
 
+                    <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 space-y-2.5 text-xs">
+                        <div class="font-bold text-emerald-950 flex items-center gap-1.5">
+                            <span>🔔</span> ตั้งค่าการแจ้งเตือนอัตโนมัติ (Telegram Bot / LINE Webhook ผ่าน Google Apps Script)
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                                <label class="block font-semibold text-gray-700 mb-1">Telegram Bot Token (ถ้าใช้ Telegram)</label>
+                                <input type="text" id="setting-tg-token" placeholder="เช่น 123456789:AAHxxxxxxx" class="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-[11px] outline-none">
+                            </div>
+                            <div>
+                                <label class="block font-semibold text-gray-700 mb-1">Telegram Chat ID / Group ID</label>
+                                <input type="text" id="setting-tg-chatid" placeholder="เช่น -1001234567890" class="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-[11px] outline-none">
+                            </div>
+                            <div class="sm:col-span-2">
+                                <label class="block font-semibold text-gray-700 mb-1">LINE Messaging API Channel Access Token + Group/User ID (คั่นด้วย | เช่น TOKEN|USER_ID)</label>
+                                <input type="text" id="setting-line-token" placeholder="เช่น LongLivedChannelAccessToken|Cxxxxxxxxxxxxxxxxx" class="w-full p-2.5 bg-white border border-emerald-200 rounded-xl font-mono text-[11px] outline-none">
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap justify-between items-center gap-2 pt-1">
+                            <span class="text-[11px] text-gray-600">* แจ้งเตือนเมื่อเคลียร์รอบ 18:00 น., พบรถเกิน 7 วัน หรือสติกเกอร์ถูกยกเลิก</span>
+                            <button type="button" onclick="window.saveNotificationSettings()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3.5 py-2 rounded-xl text-xs shadow-sm transition">
+                                💾 บันทึกการตั้งค่าแจ้งเตือน
+                            </button>
+                        </div>
+                    </div>
+
                     <div class="flex flex-wrap gap-2 pt-1">
                         <button type="button" onclick="window.copyAppsScript()" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl font-bold shadow-sm transition flex items-center gap-1.5">
-                            <span>📋</span> คัดลอกโค้ด Google Apps Script (V3.9.14)
+                            <span>📋</span> คัดลอกโค้ด Google Apps Script (V3.9.14 + Daily JSON Drive)
                         </button>
                         <button type="button" onclick="window.toggleAppsScriptBox()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 px-3.5 py-2.5 rounded-xl font-bold transition flex items-center gap-1.5">
                             <span>👁️</span> แสดง / ซ่อนโค้ด Apps Script
@@ -1437,6 +1492,19 @@
         <span>✅</span> <span id="toast-msg">บันทึกเรียบร้อย</span>
     </div>
 
+    <!-- MODAL: ดูรูปถ่ายหลักฐานรถจอด -->
+    <div id="photo-viewer-modal" class="hidden fixed inset-0 bg-black/85 z-50 flex items-center justify-center p-4" onclick="if(event.target===this) window.closePhotoViewerModal()">
+        <div class="bg-white rounded-2xl max-w-lg w-full p-4 space-y-3 shadow-2xl animate-fade-in">
+            <div class="flex justify-between items-center border-b pb-2">
+                <h3 id="photo-viewer-title" class="font-bold text-gray-900 text-sm">📸 รูปถ่ายหลักฐานรถจอด</h3>
+                <button type="button" onclick="window.closePhotoViewerModal()" class="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-lg flex items-center justify-center">×</button>
+            </div>
+            <div class="bg-slate-900 rounded-xl overflow-hidden flex items-center justify-center max-h-[70vh]">
+                <img id="photo-viewer-img" src="" alt="Car Photo" class="max-w-full max-h-[68vh] object-contain">
+            </div>
+        </div>
+    </div>
+
     <!-- สคริปต์หลักเพียงชุดเดียว ไม่มีตัวแปรหรือฟังก์ชันซ้ำซ้อน -->
     <script>
         const APP_VERSION = '3.9.14';
@@ -1478,7 +1546,9 @@
         let autoSyncIntervalSec = 10;
         let autoSyncTimer = null;
         let dailyResetTimer = null;
+        let dailyJsonTimer = null;
         let lastDailyResetKey = '';
+        let notifyConfig = { tgToken: '', tgChatId: '', lineToken: '' };
         let isSyncingNow = false;
         let lastLocalSaveAt = 0;
         let cloudPushTimer = null;
@@ -1494,6 +1564,7 @@
         let currentScanTargetId = 'input-house';
         let activeDragState = null;
         let isQrProcessing = false;
+        let carPhotoMap = {};
 
         // ================= ยูทิลิตี้พื้นฐานและตรวจสอบรูปแบบข้อมูล =================
         function esc(s) {
@@ -1577,10 +1648,11 @@
             const a = document.createElement('a');
             a.href = url;
             a.download = filename;
+            a.rel = 'noopener';
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
         }
 
         function downloadCSV(csv, filename) {
@@ -1701,7 +1773,6 @@
                 for (let i = 0; i < localStorage.length; i++) {
                     const k = localStorage.key(i);
                     if (!k) continue;
-                    // ล้างคีย์เก่าของระบบจอดรถที่ไม่ได้ใช้ prefix ปัจจุบันเพื่อคืนพื้นที่
                     if ((k.startsWith('apw_') || k.startsWith('aspire_')) && !k.startsWith(currentPrefix)) {
                         if (k.endsWith('_state_v3') || k.endsWith('_users_v3') || k.endsWith('_draft_form')) {
                             keysToRemove.push(k);
@@ -1784,24 +1855,22 @@
                 layouts: layoutsForPayload,
                 layoutsHash: computeLayoutsHash(layouts),
                 stickerAuditLogs,
-                lastDailyReset0600: lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '',
+                notifyConfig,
+                lastDailyReset1800: lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_1800')) || '',
                 updatedAt: new Date().toISOString()
             };
         }
 
         function saveLocalOnly() {
             const payload = buildFullStatePayload();
-            // 1. บันทึก State ฉบับเต็ม (รวมรูปผังทั้งหมด) ลง IndexedDB ที่จุได้หลายร้อย MB
             saveStateToIDB(sk('state_v3'), payload);
-
-            // 2. บันทึกลง localStorage แบบอัจฉริยะ (ไม่ให้เกินโควต้า ~5MB)
+            saveStateToIDB(sk('car_photos_v3'), carPhotoMap);
             try {
                 localStorage.setItem(sk('users_v3'), JSON.stringify(appUsers));
                 const fullJson = JSON.stringify(payload);
                 if (fullJson.length <= 2200000) {
                     localStorage.setItem(sk('state_v3'), fullJson);
                 } else {
-                    // แยกเก็บรูปผังขนาดใหญ่ไว้เฉพาะใน IndexedDB และเก็บเฉพาะข้อมูลหลัก + พิกัดหมุดใน localStorage
                     const lightLayouts = (payload.layouts || []).map(l => ({
                         ...l,
                         imageUrl: (l.imageUrl && l.imageUrl.length > 150000) ? '' : l.imageUrl
@@ -1829,7 +1898,7 @@
                         feeThreshold: payload.feeThreshold,
                         feeMonthlyRate: payload.feeMonthlyRate,
                         appUsers: payload.appUsers,
-                        lastDailyReset0600: payload.lastDailyReset0600,
+                        lastDailyReset1800: payload.lastDailyReset1800,
                         updatedAt: payload.updatedAt,
                         _layoutsInIDB: true
                     };
@@ -1837,7 +1906,7 @@
                     return true;
                 } catch (err2) {
                     console.warn('LocalStorage compact fallback warning:', err2);
-                    return true; // ข้อมูลฉบับเต็มถูกบันทึกใน IndexedDB และ Cloud แล้ว
+                    return true;
                 }
             }
         }
@@ -1886,7 +1955,6 @@
                         : `☁️ กำลังซิงค์ข้อมูลด่วน (${sizeKB} KB)...`;
                 }
 
-                // เพิ่ม Timeout เป็น 45 วินาทีสำหรับก้อนใหญ่ และ 20 วินาทีสำหรับซิงค์ข้อมูลทั่วไป
                 const timeoutMs = shouldSendLayoutImages ? 45000 : 20000;
                 const controller = new AbortController();
                 const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1907,7 +1975,7 @@
                 }
 
                 const nowStr = new Date().toLocaleTimeString('th-TH');
-                if (statusEl) statusEl.innerText = `☁️ ซิงค์ Cloud ล่าสุด ${nowStr} น. (${sizeKB} KB • ทุก ${autoSyncIntervalSec || '-'}วิ)`;
+                if (statusEl) statusEl.innerText = `☁️ ซิงค์ Cloud ล่าสุด ${nowStr} น. (${sizeKB} KB • รีเซ็ต 18:00 น.)`;
             } catch (err) {
                 console.warn(`Cloud push warning (attempt ${retryCount + 1}):`, err);
                 const statusEl = document.getElementById('sync-status');
@@ -1943,7 +2011,8 @@
 
         window.syncFromGoogleSheets = async function(manual = false) {
             if (!googleSheetUrl || isSyncingNow) return;
-            if (!manual && (Date.now() - lastLocalSaveAt < 8000)) return;
+            // ป้องกันการดึงข้อมูลเก่าจาก Cloud มาทับข้อมูลที่เพิ่งบันทึกในเครื่องภายใน 35 วินาที
+            if (!manual && (Date.now() - lastLocalSaveAt < 35000)) return;
 
             isSyncingNow = true;
             const controller = new AbortController();
@@ -1965,32 +2034,41 @@
                 if (json && json.unchanged) {
                     const statusEl = document.getElementById('sync-status');
                     const nowStr = new Date().toLocaleTimeString('th-TH');
-                    if (statusEl) statusEl.innerText = `⚡ ข้อมูลเป็นปัจจุบัน (${nowStr} น. • ทุก ${autoSyncIntervalSec}วิ)`;
+                    if (statusEl) statusEl.innerText = `⚡ ข้อมูลเป็นปัจจุบัน (${nowStr} น. • รีเซ็ต 18:00 น.)`;
                     return;
                 }
 
                 if (json && json.state) {
                     const st = json.state;
+                    const localStateUpdatedAt = new Date(lastSyncedUpdatedAt || 0).getTime();
+                    const cloudStateUpdatedAt = new Date(st.updatedAt || 0).getTime();
+
+                    // หากข้อมูลในเครื่องใหม่กว่าข้อมูลบน Cloud ให้ผลักข้อมูลในเครื่องขึ้น Cloud แทนการเขียนทับ
+                    if (!manual && localStateUpdatedAt > 0 && cloudStateUpdatedAt > 0 && localStateUpdatedAt > cloudStateUpdatedAt) {
+                        isSyncingNow = false;
+                        pushToCloudNow('syncLocalNewer');
+                        return;
+                    }
+
                     if (st.updatedAt) lastSyncedUpdatedAt = st.updatedAt;
-                    const localResetKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '';
-                    const cloudResetKey = String(st.lastDailyReset0600 || '');
-                    const today0600Key = getCurrent0600ResetKey();
+                    const localResetKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_1800')) || '';
+                    const cloudResetKey = String(st.lastDailyReset1800 || '');
+                    const current1800Key = getCurrent1800ResetKey();
 
                     if (cloudResetKey && cloudResetKey > localResetKey) {
                         lastDailyResetKey = cloudResetKey;
-                        try { localStorage.setItem(sk('last_daily_reset_0600'), cloudResetKey); } catch (err) {}
+                        try { localStorage.setItem(sk('last_daily_reset_1800'), cloudResetKey); } catch (err) {}
                     }
 
                     if (Array.isArray(st.parkings)) {
-                        if (localResetKey === today0600Key && cloudResetKey !== today0600Key) {
-                            // คงสถานะช่องจอดว่างหลังรอบเคลียร์ 06:00 น. ของวันนี้ไว้ ไม่ให้ข้อมูลเก่าบน Cloud มาทับ
+                        if (localResetKey === current1800Key && cloudResetKey !== current1800Key) {
+                            // คงสถานะช่องจอดว่างหลังรอบเคลียร์ 18:00 น. ของวันนี้ไว้ ไม่ให้ข้อมูลเก่าบน Cloud มาทับ
                         } else {
                             parkings = st.parkings;
                         }
                     }
                     if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
                     if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
-                    if (Array.isArray(st.stickerAuditLogs)) stickerAuditLogs = st.stickerAuditLogs;
                     if (Array.isArray(st.stickerAuditLogs)) stickerAuditLogs = st.stickerAuditLogs;
                     if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
                     if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
@@ -2015,7 +2093,7 @@
                     }
                     const statusEl = document.getElementById('sync-status');
                     const nowStr = new Date().toLocaleTimeString('th-TH');
-                    if (statusEl) statusEl.innerText = `☁️ ซิงค์ข้อมูลล่าสุด ${nowStr} น. (ทุก ${autoSyncIntervalSec}วิ)`;
+                    if (statusEl) statusEl.innerText = `☁️ ซิงค์ข้อมูลล่าสุด ${nowStr} น. (รีเซ็ต 18:00 น.)`;
                     if (manual) showToast('ซิงค์ข้อมูลล่าสุดเรียบร้อย!');
                 }
             } catch (err) {
@@ -2968,6 +3046,15 @@
                     label: 'สติกเกอร์ถูกยกเลิก'
                 };
             }
+            if (r.includes('หมดอายุ')) {
+                return {
+                    cardBorder: 'border-red-400 bg-red-50/40',
+                    stripeBg: 'bg-red-700 text-white',
+                    badgeClass: 'bg-red-100 text-red-900 border-red-300',
+                    icon: '⌛',
+                    label: 'สติกเกอร์หมดอายุ'
+                };
+            }
             if (r.includes('สติกเกอร์ซ้ำ')) {
                 return {
                     cardBorder: 'border-purple-400 bg-purple-50/35',
@@ -2986,6 +3073,15 @@
                     label: 'บ้านเลขที่ซ้ำ'
                 };
             }
+            if (r.includes('ค้างข้ามวัน')) {
+                return {
+                    cardBorder: 'border-sky-400 bg-sky-50/40',
+                    stripeBg: 'bg-sky-700 text-white',
+                    badgeClass: 'bg-sky-100 text-sky-900 border-sky-300',
+                    icon: '🌙',
+                    label: 'จอดค้างข้ามวัน'
+                };
+            }
             return {
                 cardBorder: 'border-orange-400 bg-orange-50/40',
                 stripeBg: 'bg-orange-600 text-white',
@@ -2995,10 +3091,33 @@
             };
         }
 
+        function getPrevYesterdayDateStr(baseDateStr = todayLocal()) {
+            const d = parseLocalDate(baseDateStr) || new Date();
+            d.setDate(d.getDate() - 1);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        }
+
+        function getOvernightCarryOverPlates() {
+            const todayStr = todayLocal();
+            const yesterdayStr = getPrevYesterdayDateStr(todayStr);
+            const yesterdayPlates = new Set();
+            (historyLogs || []).forEach(h => {
+                const d1 = String(h?.checkInDate || '').slice(0, 10);
+                const d2 = String(h?.timestamp || '').slice(0, 10);
+                if (d1 === yesterdayStr || d2 === yesterdayStr) {
+                    const np = normPlate(h?.plate);
+                    if (np) yesterdayPlates.add(np);
+                }
+            });
+            return yesterdayPlates;
+        }
+
         function analyzeParkingAnomalies() {
             const anomalies = [];
             const stkCountMap = {};
             const housePlatesMap = {};
+            const yesterdayPlates = getOvernightCarryOverPlates();
+            const todayStr = todayLocal();
 
             parkings.forEach(p => {
                 const stkLower = String(p.sticker || '').trim().toLowerCase();
@@ -3025,6 +3144,9 @@
                 if (dbStk && dbStk.status === 'cancelled') {
                     reasons.push(`ใช้สติกเกอร์ที่ยกเลิกแล้ว (${dbStk.cancelNote || 'ยกเลิกสิทธิ์'})`);
                 }
+                if (dbStk && dbStk.expiryDate && dbStk.expiryDate < todayStr) {
+                    reasons.push(`สติกเกอร์หมดอายุเมื่อ ${formatDateThai(dbStk.expiryDate)}`);
+                }
                 if (stkCountMap[stkLower]?.length > 1) {
                     const others = stkCountMap[stkLower].filter(x => x.id !== p.id).map(x => `${x.spot}(${x.plate})`).join(', ');
                     reasons.push(`สติกเกอร์ซ้ำกับช่อง ${others}`);
@@ -3032,6 +3154,9 @@
                 if (house && house !== '-' && housePlatesMap[house]?.length > 1) {
                     const others = housePlatesMap[house].filter(x => x.id !== p.id).map(x => `${x.spot}(${x.plate})`).join(', ');
                     reasons.push(`บ้านเลขที่ซ้ำกับช่อง ${others}`);
+                }
+                if (yesterdayPlates.has(normPlate(p.plate))) {
+                    reasons.push('จอดค้างข้ามวันต่อเนื่องจากเมื่อวาน');
                 }
                 if (reasons.length > 0) anomalies.push({ parking: p, reasons });
             });
@@ -3104,8 +3229,140 @@
             }
         };
 
-        window.handleSpotInputChange = function(spotVal) {
-            window.loadExistingSpotOccupant(spotVal);
+        window.selectNextAvailableSpot = function() {
+            const activeLayout = layouts.find(l => l.id === currentLayoutId) || layouts[0];
+            if (!activeLayout || !Array.isArray(activeLayout.pins) || !activeLayout.pins.length) {
+                return showToast('ไม่พบข้อมูลช่องจอดในผังนี้');
+            }
+            const currentSpot = normSpotKey(document.getElementById('input-spot')?.value || '');
+            const pins = activeLayout.pins;
+            let startIndex = 0;
+            if (currentSpot) {
+                const foundIdx = pins.findIndex(pin => normSpotKey(pin.name) === currentSpot);
+                if (foundIdx !== -1) startIndex = (foundIdx + 1) % pins.length;
+            }
+            for (let i = 0; i < pins.length; i++) {
+                const candidate = pins[(startIndex + i) % pins.length];
+                const isOccupied = parkings.some(p => normSpotKey(p.spot) === normSpotKey(candidate.name));
+                if (!isOccupied) {
+                    window.pickSpotFromMap(candidate.name);
+                    document.getElementById('input-house')?.focus();
+                    return;
+                }
+            }
+            showToast(`⚠️ ช่องจอดใน "${activeLayout.name}" เต็มทุกช่องแล้ว`);
+        };
+
+        window.handleCarPhotoUpload = function(e) {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = async function(evt) {
+                const compressed = await compressImageDataUrl(evt.target.result, 1024, 0.72);
+                const photoInput = document.getElementById('input-photo-data');
+                if (photoInput) photoInput.value = compressed;
+                window.renderCarPhotoPreview(compressed);
+                showToast('แนบและบีบอัดรูปถ่ายรถเรียบร้อย');
+                e.target.value = '';
+            };
+            reader.readAsDataURL(file);
+        };
+
+        window.renderCarPhotoPreview = function(dataUrl) {
+            const box = document.getElementById('car-photo-preview-box');
+            const clearBtn = document.getElementById('btn-clear-car-photo');
+            if (!box) return;
+            if (dataUrl) {
+                box.classList.remove('hidden');
+                clearBtn?.classList.remove('hidden');
+                box.innerHTML = `<img src="${dataUrl}" alt="Preview" class="h-28 rounded-xl border border-gray-300 object-cover shadow-sm">`;
+            } else {
+                box.classList.add('hidden');
+                clearBtn?.classList.add('hidden');
+                box.innerHTML = '';
+            }
+        };
+
+        window.clearCarPhotoPreview = function() {
+            const photoInput = document.getElementById('input-photo-data');
+            if (photoInput) photoInput.value = '';
+            window.renderCarPhotoPreview('');
+        };
+
+        window.openPhotoViewerModal = function(parkingId, titleText = '') {
+            const imgData = carPhotoMap[parkingId];
+            if (!imgData) return showToast('ไม่พบรูปถ่ายของรายการนี้');
+            const titleEl = document.getElementById('photo-viewer-title');
+            const imgEl = document.getElementById('photo-viewer-img');
+            if (titleEl) titleEl.innerText = `📸 รูปถ่ายหลักฐาน: ${titleText}`;
+            if (imgEl) imgEl.src = imgData;
+            document.getElementById('photo-viewer-modal')?.classList.remove('hidden');
+        };
+
+        window.closePhotoViewerModal = function() {
+            document.getElementById('photo-viewer-modal')?.classList.add('hidden');
+        };
+
+        window.printWarningNotice = function(parkingId) {
+            const p = parkings.find(item => item.id === parkingId);
+            if (!p) return;
+            const days = calculateDays(p.checkInDate);
+            const allowedDays = 7 + Number(p.extendedDays || 0);
+            const win = window.open('', '_blank', 'width=680,height=820');
+            if (!win) {
+                return showToast('กรุณาอนุญาตการเปิดหน้าต่าง Pop-up เพื่อพิมพ์ใบเตือน');
+            }
+            const printHtml = `<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<title>ใบแจ้งเตือนการจอดรถผิดระเบียบ - ${esc(p.plate)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  body { font-family: 'Prompt', sans-serif; padding: 28px; color: #111827; }
+  .box { border: 3px solid #b91c1c; border-radius: 16px; padding: 24px; max-width: 560px; margin: 0 auto; }
+  .header { background: #b91c1c; color: #fff; padding: 14px; border-radius: 10px; text-align: center; }
+  .header h1 { margin: 0; font-size: 20px; }
+  .header p { margin: 4px 0 0; font-size: 12px; opacity: 0.9; }
+  table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 14px; }
+  td { padding: 9px 10px; border-bottom: 1px solid #e5e7eb; }
+  td.lbl { font-weight: 700; width: 42%; color: #374151; }
+  .warn { margin-top: 18px; background: #fef2f2; border: 1px solid #fecaca; padding: 12px; border-radius: 10px; font-size: 13px; color: #7f1d1d; line-height: 1.6; }
+  .sign { margin-top: 28px; display: flex; justify-content: space-between; font-size: 12px; color: #4b5563; }
+  @media print { .no-print { display: none; } }
+</style>
+</head>
+<body>
+  <div class="box">
+    <div class="header">
+      <h1>🚨 ใบแจ้งเตือนการจอดรถค้างคืน / ล็อกล้อ</h1>
+      <p>ฝ่ายบริหารจัดการอาคารชุด • วันที่ออกเอกสาร: ${new Date().toLocaleString('th-TH')}</p>
+    </div>
+    <table>
+      <tr><td class="lbl">หมายเลขช่องจอด:</td><td><b>${esc(p.spot)}</b></td></tr>
+      <tr><td class="lbl">ทะเบียนรถยนต์:</td><td><b>${esc(p.plate)}</b></td></tr>
+      <tr><td class="lbl">บ้านเลขที่ / ห้องชุด:</td><td>${esc(p.houseNumber || '-')}</td></tr>
+      <tr><td class="lbl">เลขสติกเกอร์จอดรถ:</td><td>${esc(p.sticker || '-')}</td></tr>
+      <tr><td class="lbl">วันที่เริ่มจอดค้างคืน:</td><td>${formatDateThai(p.checkInDate)} (จอดแล้ว ${days} วัน / สิทธิ์ ${allowedDays} วัน)</td></tr>
+      <tr><td class="lbl">สถานะการดำเนินการ:</td><td><b>${p.isClamped ? `ดำเนินการล็อกล้อแล้ว (ค่าปรับ ${Number(p.clampFine || 500).toLocaleString()} บาท)` : 'แจ้งเตือนครั้งที่ 1 (กรุณาติดต่อสำนักงานนิติบุคคล)'}</b></td></tr>
+      <tr><td class="lbl">หมายเหตุเพิ่มเติม:</td><td>${esc(p.clampNote || p.extensionNote || '-')}</td></tr>
+    </table>
+    <div class="warn">
+      <b>คำชี้แจง:</b> เพื่อความเป็นระเบียบเรียบร้อยและสิทธิ์ในการใช้พื้นที่จอดรถส่วนกลางร่วมกัน ขอความร่วมมือท่านเจ้าของร่วม/ผู้พักอาศัย ติดต่อสำนักงานนิติบุคคลหรือเจ้าหน้าที่รักษาความปลอดภัยโดยด่วน หากพ้นกำหนดทางโครงการขอสงวนสิทธิ์ดำเนินการตามระเบียบข้อบังคับของนิติบุคคลฯ
+    </div>
+    <div class="sign">
+      <div>ผู้บันทึก/ตรวจสอบ: ${esc(p.recorder || 'เจ้าหน้าที่เวร')}</div>
+      <div>ลงชื่อ........................................เจ้าหน้าที่</div>
+    </div>
+    <div class="no-print" style="text-align:center; margin-top:20px;">
+      <button onclick="window.print()" style="background:#1d4ed8;color:#fff;border:none;padding:10px 22px;border-radius:10px;font-weight:bold;cursor:pointer;">🖨️ สั่งพิมพ์เอกสารนี้</button>
+    </div>
+  </div>
+</body>
+</html>`;
+            win.document.open();
+            win.document.write(printHtml);
+            win.document.close();
         };
 
         window.loadExistingSpotOccupant = function(spotName) {
@@ -3125,6 +3382,10 @@
                 if (plateEl) plateEl.value = occ.plate || '';
                 if (dateEl && occ.checkInDate) dateEl.value = occ.checkInDate;
                 if (recEl && occ.recorder && !recEl.value.trim()) recEl.value = occ.recorder;
+                const existingPhoto = carPhotoMap[occ.id] || '';
+                const photoInput = document.getElementById('input-photo-data');
+                if (photoInput) photoInput.value = existingPhoto;
+                window.renderCarPhotoPreview(existingPhoto);
 
                 if (submitBtnText) submitBtnText.innerText = `อัปเดตข้อมูลรถช่อง ${occ.spot}`;
 
@@ -3177,6 +3438,9 @@
             if (stickerVal && stkLower !== 'ไม่มีสติกเกอร์' && stkLower !== 'รถ visitor') {
                 const dbStk = stickerRecords.find(s => String(s.stickerNumber || '').toLowerCase() === stkLower);
                 if (dbStk?.status === 'cancelled') msgs.push(`🚫 สติกเกอร์ ${stickerVal} ถูกยกเลิกสิทธิ์แล้ว`);
+                if (dbStk?.expiryDate && dbStk.expiryDate < todayLocal()) {
+                    msgs.push(`⌛ สติกเกอร์ ${stickerVal} หมดอายุแล้วเมื่อวันที่ ${formatDateThai(dbStk.expiryDate)}`);
+                }
                 const dupStk = parkings.find(p => String(p.sticker || '').toLowerCase() === stkLower && String(p.spot).toLowerCase() !== spotVal.toLowerCase());
                 if (dupStk) msgs.push(`⚠️ เลขสติกเกอร์ ${stickerVal} ใช้อยู่ที่ช่อง ${dupStk.spot}`);
             }
@@ -3231,9 +3495,15 @@
 
             captureStateSnapshot('บันทึกรถจอด', `${spot} (${plate})`);
             const existingIdx = parkings.findIndex(p => normSpotKey(p.spot) === normSpotKey(spot));
+            const recordId = existingIdx !== -1 ? parkings[existingIdx].id : ('pk-' + Date.now());
+            const photoData = document.getElementById('input-photo-data')?.value || '';
+            if (photoData) {
+                carPhotoMap[recordId] = photoData;
+            }
             const recordObj = {
-                id: existingIdx !== -1 ? parkings[existingIdx].id : ('pk-' + Date.now()),
+                id: recordId,
                 spot, houseNumber: house, sticker, plate, checkInDate, recorder,
+                hasPhoto: Boolean(photoData || carPhotoMap[recordId]),
                 timestamp: new Date().toISOString(),
                 extendedDays: existingIdx !== -1 ? (parkings[existingIdx].extendedDays || 0) : 0,
                 isClamped: existingIdx !== -1 ? !!parkings[existingIdx].isClamped : false,
@@ -3262,6 +3532,7 @@
                 ? anomalyMap.get(p.id)
                 : analyzeParkingAnomalies().find(a => a.parking.id === p.id);
             const primaryTheme = anomalyEntry ? getAnomalyTheme(anomalyEntry.reasons[0]) : null;
+            const hasPhoto = Boolean(p.hasPhoto && carPhotoMap[p.id]);
 
             return `
                 <div class="rounded-2xl shadow-sm border-2 ${primaryTheme ? primaryTheme.cardBorder : (isOver ? 'border-red-300 bg-red-50/30' : 'border-gray-200 bg-white')} p-3.5 space-y-2 text-xs transition">
@@ -3286,6 +3557,8 @@
                     <div class="flex flex-wrap justify-between items-center gap-2 pt-1 border-t border-gray-100 text-[11px] text-gray-500">
                         <span>เริ่ม ${formatDateThai(p.checkInDate)} • ครบกำหนด ${formatDateThai(expiryDate)} • ผู้บันทึก: ${esc(p.recorder || '-')}</span>
                         <div class="flex flex-wrap gap-1.5">
+                            ${hasPhoto ? `<button type="button" onclick="window.openPhotoViewerModal('${p.id}', '${esc(p.spot)} - ${esc(p.plate)}')" class="bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold px-2.5 py-1 rounded-lg transition">📸 ดูรูป</button>` : ''}
+                            <button type="button" onclick="window.printWarningNotice('${p.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold px-2.5 py-1 rounded-lg transition">🖨️ พิมพ์ใบเตือน</button>
                             <button type="button" onclick="window.openEditParkingModal('${p.id}')" class="bg-blue-100 hover:bg-blue-200 text-blue-900 font-bold px-2.5 py-1 rounded-lg transition">✏️ แก้ไข</button>
                             <button type="button" onclick="window.openExtensionModal('${p.id}')" class="bg-amber-100 hover:bg-amber-200 text-amber-900 font-bold px-2.5 py-1 rounded-lg transition">🗓️ ขยายเวลาจอด</button>
                             <button type="button" onclick="window.openClampModal('${p.id}')" class="bg-red-100 hover:bg-red-200 text-red-800 font-bold px-2.5 py-1 rounded-lg transition">🚨 ล็อกล้อ</button>
@@ -3540,6 +3813,25 @@
             const recEl = document.getElementById('dash-stat-recorders');
             if (recEl) recEl.innerText = recorders.length ? recorders.join(', ') : '-';
 
+            const validTimestamps = dailyList
+                .map(p => new Date(p.timestamp || 0).getTime())
+                .filter(t => Number.isFinite(t) && t > 0)
+                .sort((a, b) => a - b);
+            if (validTimestamps.length > 0) {
+                const startT = new Date(validTimestamps[0]);
+                const endT = new Date(validTimestamps[validTimestamps.length - 1]);
+                const startStr = startT.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                const endStr = endT.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+                setTxt('dash-stat-time-range', `${startStr} - ${endStr} น.`);
+                const diffMins = Math.max(1, Math.round((endT - startT) / 60000));
+                const hrs = Math.floor(diffMins / 60);
+                const mins = diffMins % 60;
+                setTxt('dash-stat-duration', hrs > 0 ? `${hrs} ชม. ${mins} นาที` : `${mins} นาที`);
+            } else {
+                setTxt('dash-stat-time-range', '-');
+                setTxt('dash-stat-duration', '-');
+            }
+
             const tbl = document.getElementById('dash-table-container');
             if (tbl) {
                 tbl.innerHTML = activeList.length ? `
@@ -3593,26 +3885,14 @@
             window.syncFromGoogleSheets(true);
         };
 
-        window.copyAppsScript = function() {
-            const scriptCode = getGoogleAppsScriptCode();
-            const box = document.getElementById('apps-script-code-box');
-            if (box) box.value = scriptCode;
-
-            const ta = document.createElement('textarea');
-            ta.value = scriptCode;
-            ta.style.position = 'fixed';
-            ta.style.left = '-9999px';
-            document.body.appendChild(ta);
-            ta.select();
-            ta.setSelectionRange(0, ta.value.length);
-            try {
-                document.execCommand('copy');
-                showToast('คัดลอกโค้ด Google Apps Script (V3.9.14) เรียบร้อย!');
-            } catch (err) {
-                document.getElementById('apps-script-preview-wrap')?.classList.remove('hidden');
-                showToast('กรุณากด Ctrl+C เพื่อคัดลอกโค้ดในกล่องด้านล่าง');
-            }
-            document.body.removeChild(ta);
+        window.saveNotificationSettings = function() {
+            notifyConfig = {
+                tgToken: (document.getElementById('setting-tg-token')?.value || '').trim(),
+                tgChatId: (document.getElementById('setting-tg-chatid')?.value || '').trim(),
+                lineToken: (document.getElementById('setting-line-token')?.value || '').trim()
+            };
+            autoSaveData('saveNotifyConfig');
+            showToast('บันทึกการตั้งค่าแจ้งเตือน Telegram / LINE เรียบร้อย!');
         };
 
         window.toggleAppsScriptBox = function() {
@@ -3627,16 +3907,20 @@
 
         function getGoogleAppsScriptCode() {
             return [
-                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 (High-Speed Drive + Sheets Architecture) ===",
-                "// แยกเก็บรูปผังลานจอดลง Google Drive และเก็บไฟล์ State JSON หลักบน Drive เพื่อให้ซิงค์ข้อมูลจำนวนมากได้ไวไม่ติด Timeout",
+                "// === Google Apps Script สำหรับระบบบันทึกรถจอดค้างคืน V3.9.14 (High-Speed Drive + Daily JSON + Auto Cleanup + Notify) ===",
                 "const STATE_SHEET_NAME = 'AppState_DB';",
                 "const DRIVE_FOLDER_NAME = 'APW_Parking_Cloud_Storage';",
                 "const STATE_FILE_NAME = 'parking_master_state.json';",
-                "const CHUNK_SIZE = 45000;",
+                "const DAILY_BACKUP_PREFIX = 'parking-backup-';",
+                "const BACKUP_RETENTION_DAYS = 45;",
                 "",
                 "function getOrCreateStorageFolder_() {",
                 "  var folders = DriveApp.getFoldersByName(DRIVE_FOLDER_NAME);",
                 "  return folders.hasNext() ? folders.next() : DriveApp.createFolder(DRIVE_FOLDER_NAME);",
+                "}",
+                "",
+                "function getBangkokDateKey_() {",
+                "  return Utilities.formatDate(new Date(), 'Asia/Bangkok', 'yyyy-MM-dd');",
                 "}",
                 "",
                 "function offloadLayoutImagesToDrive_(folder, state) {",
@@ -3692,6 +3976,69 @@
                 "  }",
                 "}",
                 "",
+                "function saveDailyBackupJsonToDrive_(folder, state) {",
+                "  if (!folder || !state) return;",
+                "  try {",
+                "    var dateKey = getBangkokDateKey_();",
+                "    var dailyFileName = DAILY_BACKUP_PREFIX + dateKey + '.json';",
+                "    var jsonContent = JSON.stringify(state, null, 2);",
+                "    var files = folder.getFilesByName(dailyFileName);",
+                "    if (files.hasNext()) {",
+                "      files.next().setContent(jsonContent);",
+                "      while (files.hasNext()) { files.next().setTrashed(true); }",
+                "    } else {",
+                "      folder.createFile(dailyFileName, jsonContent, MimeType.PLAIN_TEXT);",
+                "    }",
+                "    cleanupOldDailyBackups_(folder);",
+                "  } catch (err) {",
+                "    Logger.log('saveDailyBackupJsonToDrive_ error: ' + err);",
+                "  }",
+                "}",
+                "",
+                "function cleanupOldDailyBackups_(folder) {",
+                "  try {",
+                "    var cutoffMs = Date.now() - (BACKUP_RETENTION_DAYS * 86400000);",
+                "    var allFiles = folder.getFiles();",
+                "    while (allFiles.hasNext()) {",
+                "      var f = allFiles.next();",
+                "      var name = f.getName();",
+                "      if (name && name.indexOf(DAILY_BACKUP_PREFIX) === 0 && f.getDateCreated().getTime() < cutoffMs) {",
+                "        f.setTrashed(true);",
+                "      }",
+                "    }",
+                "  } catch (err) {}",
+                "}",
+                "",
+                "function sendExternalNotification_(state, actionName) {",
+                "  if (!state || !state.notifyConfig) return;",
+                "  var cfg = state.notifyConfig;",
+                "  if (!cfg.tgToken && !cfg.lineToken) return;",
+                "  if (actionName !== 'dailyReset1800' && actionName !== 'clampCar') return;",
+                "  var msg = actionName === 'dailyReset1800'",
+                "    ? '🌆 ระบบบันทึกรถจอดค้างคืน: เคลียร์ข้อมูลรถจอดรอบ 18:00 น. (' + getBangkokDateKey_() + ') และสำรองไฟล์ JSON เรียบร้อยแล้ว'",
+                "    : '🚨 แจ้งเตือนล็อกล้อรถยนต์ในโครงการ กรุณาตรวจสอบรายละเอียดในระบบหลังบ้าน';",
+                "  try {",
+                "    if (cfg.tgToken && cfg.tgChatId) {",
+                "      UrlFetchApp.fetch('https://api.telegram.org/bot' + cfg.tgToken + '/sendMessage', {",
+                "        method: 'post',",
+                "        contentType: 'application/json',",
+                "        payload: JSON.stringify({ chat_id: cfg.tgChatId, text: msg }),",
+                "        muteHttpExceptions: true",
+                "      });",
+                "    }",
+                "    if (cfg.lineToken && cfg.lineToken.indexOf('|') !== -1) {",
+                "      var parts = cfg.lineToken.split('|');",
+                "      UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {",
+                "        method: 'post',",
+                "        headers: { 'Authorization': 'Bearer ' + parts[0].trim() },",
+                "        contentType: 'application/json',",
+                "        payload: JSON.stringify({ to: parts[1].trim(), messages: [{ type: 'text', text: msg }] }),",
+                "        muteHttpExceptions: true",
+                "      });",
+                "    }",
+                "  } catch (err) {}",
+                "}",
+                "",
                 "function doGet(e) {",
                 "  try {",
                 "    var folder = getOrCreateStorageFolder_();",
@@ -3719,6 +4066,8 @@
                 "      var folder = getOrCreateStorageFolder_();",
                 "      var cleanState = offloadLayoutImagesToDrive_(folder, body.state);",
                 "      saveStateToDrive_(folder, cleanState);",
+                "      saveDailyBackupJsonToDrive_(folder, cleanState);",
+                "      sendExternalNotification_(cleanState, body.action || '');",
                 "      var ss = SpreadsheetApp.getActiveSpreadsheet();",
                 "      syncReadableSheets_(ss, cleanState);",
                 "    }",
@@ -3862,6 +4211,7 @@
                 activeBtn.className = `backend-tab-btn ${isSpan2 ? 'col-span-2 flex items-center justify-between' : 'flex flex-col gap-1'} p-3.5 rounded-2xl border text-left transition bg-purple-600 text-white border-purple-700 shadow-md`;
             }
 
+            if (safeTab === 'list' || safeTab === 'overstay') updateMainUI();
             if (safeTab === 'dashboard') window.renderDashboard();
             if (safeTab === 'users') renderUsersTable();
             if (safeTab === 'overstay') renderAdvanceNotices();
@@ -3926,7 +4276,6 @@
 
             const cloneDoc = document.documentElement.cloneNode(true);
 
-            // อัปเดตชื่อโครงการและป้ายกำกับในตัวสำเนา
             const titleEl = cloneDoc.querySelector('title');
             if (titleEl) titleEl.textContent = `${projectName} - ${projectSub} (V${APP_VERSION})`;
             const mainTitleEl = cloneDoc.querySelector('#app-main-title');
@@ -3934,7 +4283,6 @@
             const badgeEl = cloneDoc.querySelector('#app-project-badge');
             if (badgeEl) badgeEl.textContent = `${projectSub} • v${APP_VERSION}`;
 
-            // ซ่อนและลบเมนู "ทำสำเนาแอป" ออกจากตัวสำเนาทั้งหมด
             cloneDoc.querySelector('#settings-tab-clone')?.remove();
             cloneDoc.querySelector('#settings-pane-clone')?.remove();
             const tabsGrid = cloneDoc.querySelector('#settings-tabs-grid');
@@ -3942,11 +4290,9 @@
                 tabsGrid.className = 'bg-white p-1.5 rounded-2xl shadow-sm border border-gray-200 grid grid-cols-1 sm:grid-cols-3 gap-1 text-xs font-semibold';
             }
 
-            // ฝัง URL ลงในช่องตั้งค่า Cloud ของตัวสำเนาด้วย
             const cloneSettingUrlInput = cloneDoc.querySelector('#setting-sheet-url');
             if (cloneSettingUrlInput) cloneSettingUrlInput.setAttribute('value', targetSheetUrl);
 
-            // ปิดหน้าต่าง Modal และตั้งค่าเริ่มต้นให้อยู่ที่หน้าบ้านเสมอ
             cloneDoc.querySelector('#backend-menu-popup')?.classList.add('hidden');
             cloneDoc.querySelector('#backend-login-modal')?.classList.add('hidden');
             cloneDoc.querySelector('#backend-popup-trigger')?.classList.add('hidden');
@@ -4019,6 +4365,7 @@
             } else {
                 const lbl = document.getElementById('current-logged-user');
                 if (lbl && currentLoggedUser) lbl.innerText = `${currentLoggedUser.name} (${currentLoggedUser.role})`;
+                updateMainUI();
                 window.switchTab(activeBackendTab || 'list');
             }
         };
@@ -4348,6 +4695,7 @@
                 const el = document.getElementById(id);
                 if (el) el.value = '';
             });
+            window.clearCarPhotoPreview();
             const dateEl = document.getElementById('input-date');
             if (dateEl) dateEl.value = todayLocal();
             const submitBtnText = document.getElementById('btn-submit-text');
@@ -4716,6 +5064,8 @@
             if (recEl) recEl.value = '';
             const dateEl = document.getElementById('sticker-date-input');
             if (dateEl) dateEl.value = todayLocal();
+            const expiryEl = document.getElementById('sticker-expiry-input');
+            if (expiryEl) expiryEl.value = '';
             const cancelDateEl = document.getElementById('sticker-cancel-date-input');
             if (cancelDateEl) cancelDateEl.value = '';
             const cancelNoteEl = document.getElementById('sticker-cancel-note-input');
@@ -4743,6 +5093,8 @@
             document.getElementById('sticker-plate-input').value = (s.plate && s.plate !== '-') ? s.plate : '';
             document.getElementById('sticker-receiver-input').value = (s.receiver && s.receiver !== '-') ? s.receiver : '';
             document.getElementById('sticker-date-input').value = s.receiveDate || todayLocal();
+            const expEl = document.getElementById('sticker-expiry-input');
+            if (expEl) expEl.value = s.expiryDate || '';
             document.getElementById('sticker-cancel-date-input').value = s.cancelDate || '';
             document.getElementById('sticker-cancel-note-input').value = s.cancelNote || '';
             window.setStickerFormStatus(s.status === 'cancelled' ? 'cancelled' : 'active');
@@ -4764,6 +5116,7 @@
             const plate = (document.getElementById('sticker-plate-input')?.value || '').trim() || '-';
             const receiver = (document.getElementById('sticker-receiver-input')?.value || '').trim() || '-';
             const receiveDate = document.getElementById('sticker-date-input')?.value || todayLocal();
+            const expiryDate = (document.getElementById('sticker-expiry-input')?.value || '').trim();
             const status = document.getElementById('sticker-status-input')?.value || 'active';
             const cancelDate = status === 'cancelled'
                 ? (document.getElementById('sticker-cancel-date-input')?.value || todayLocal())
@@ -4787,8 +5140,7 @@
                     return window.customDialog({
                         type: 'alert',
                         title: '❌ ไม่สามารถออกสติกเกอร์เพิ่มได้',
-                        message: `บ้านเลขที่ ${house} มีสติกเกอร์ใช้งานอยู่แล้ว (${existingActiveSticker.stickerNumber})
-กรุณายกเลิกสติกเกอร์เดิมก่อนออกใบใหม่`
+                        message: `บ้านเลขที่ ${house} มีสติกเกอร์ใช้งานอยู่แล้ว (${existingActiveSticker.stickerNumber})\nกรุณายกเลิกสติกเกอร์เดิมก่อนออกใบใหม่`
                     });
                 }
             }
@@ -4807,6 +5159,7 @@
                 plate,
                 receiver,
                 receiveDate,
+                expiryDate,
                 status,
                 cancelDate,
                 cancelNote,
@@ -4945,6 +5298,7 @@
                             </div>
                             <div class="text-[11px] text-gray-500">
                                 📅 รับวันที่: ${formatDateThai(s.receiveDate)} • ผู้รับ/หมายเหตุ: ${esc(s.receiver || '-')}
+                                ${s.expiryDate ? ` • ⏳ หมดอายุ: <b>${formatDateThai(s.expiryDate)}</b>` : ''}
                                 ${isCancelled ? `<span class="text-red-700 font-semibold"> • ยกเลิก: ${formatDateThai(s.cancelDate)} (${esc(s.cancelNote || '-')})</span>` : ''}
                             </div>
                         </div>
@@ -5008,8 +5362,7 @@
                     return window.customDialog({
                         type: 'alert',
                         title: '❌ ไม่สามารถเปิดใช้งานซ้ำได้',
-                        message: `บ้านเลขที่ ${normH} มีสติกเกอร์ใบอื่นใช้งานอยู่แล้ว (${conflict.stickerNumber})
-กรุณายกเลิกใบปัจจุบันก่อนเปิดใช้ใบนี้`
+                        message: `บ้านเลขที่ ${normH} มีสติกเกอร์ใบอื่นใช้งานอยู่แล้ว (${conflict.stickerNumber})\nกรุณายกเลิกใบปัจจุบันก่อนเปิดใช้ใบนี้`
                     });
                 }
             }
@@ -5435,38 +5788,38 @@
             showToast(`ล้างหมุดในผัง ${lay.name} เรียบร้อย`);
         };
 
-        // ================= ระบบเคลียร์ข้อมูลรถจอดอัตโนมัติเวลา 06:00 น. =================
-        function getCurrent0600ResetKey(nowDate = new Date()) {
+        // ================= ระบบเคลียร์ข้อมูลรถจอดอัตโนมัติเวลา 18:00 น. =================
+        function getCurrent1800ResetKey(nowDate = new Date()) {
             const d = new Date(nowDate);
-            if (d.getHours() < 6) {
+            if (d.getHours() < 18) {
                 d.setDate(d.getDate() - 1);
             }
             const y = d.getFullYear();
             const m = String(d.getMonth() + 1).padStart(2, '0');
             const day = String(d.getDate()).padStart(2, '0');
-            return `${y}-${m}-${day}_06:00`;
+            return `${y}-${m}-${day}_18:00`;
         }
 
         window.checkAndRunDailyReset = function() {
             const now = new Date();
-            if (now.getHours() < 6) return false;
+            if (now.getHours() < 18) return false;
 
-            const currentCycleKey = `${todayLocal()}_06:00`;
-            const savedKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_0600')) || '';
+            const currentCycleKey = `${todayLocal()}_18:00`;
+            const savedKey = lastDailyResetKey || localStorage.getItem(sk('last_daily_reset_1800')) || '';
             if (savedKey === currentCycleKey) return false;
 
             const prevCount = Array.isArray(parkings) ? parkings.length : 0;
             if (prevCount > 0) {
-                captureStateSnapshot(`เคลียร์ข้อมูลรถจอดอัตโนมัติรอบ 06:00 น. (${todayLocal()})`, `${prevCount} คัน`);
+                captureStateSnapshot(`เคลียร์ข้อมูลรถจอดอัตโนมัติรอบ 18:00 น. (${todayLocal()})`, `${prevCount} คัน`);
             }
 
             parkings = [];
             lastDailyResetKey = currentCycleKey;
             try {
-                localStorage.setItem(sk('last_daily_reset_0600'), currentCycleKey);
+                localStorage.setItem(sk('last_daily_reset_1800'), currentCycleKey);
             } catch (err) {}
 
-            autoSaveData('dailyReset0600');
+            autoSaveData('dailyReset1800');
             updateMainUI();
             updateLayoutUI();
 
@@ -5476,7 +5829,7 @@
             }
 
             if (prevCount > 0) {
-                showToast(`🌅 เคลียร์ข้อมูลรถจอดรอบเช้า 06:00 น. (${prevCount} คัน) เรียบร้อยแล้ว`);
+                showToast(`🌆 เคลียร์ข้อมูลรถจอดรอบเย็น 18:00 น. (${prevCount} คัน) เรียบร้อยแล้ว`);
             }
             return true;
         };
@@ -5490,6 +5843,62 @@
             dailyResetTimer = setInterval(() => {
                 window.checkAndRunDailyReset();
             }, 30000);
+        };
+
+        // ================= ระบบสำรองข้อมูลรายวัน (.json) =================
+        function getDailyJsonBackupKey(dateStr = todayLocal()) {
+            return sk(`daily_json_backup_${dateStr}`);
+        }
+
+        window.saveDailyJsonBackup = function(options = {}) {
+            const forceDownload = Boolean(options.forceDownload);
+            const dateKey = todayLocal();
+            const storageKey = getDailyJsonBackupKey(dateKey);
+            const filename = `parking-daily-${APP_STORAGE_PREFIX}-${dateKey}.json`;
+            const payload = buildFullStatePayload(true);
+
+            try {
+                localStorage.setItem(storageKey, JSON.stringify({
+                    savedDate: dateKey,
+                    savedAt: new Date().toISOString(),
+                    filename,
+                    data: payload
+                }));
+            } catch (err) {
+                console.warn('Daily JSON local cache warning:', err);
+            }
+
+            const alreadyDownloadedKey = sk(`daily_json_downloaded_${dateKey}`);
+            const alreadyDownloaded = Boolean(localStorage.getItem(alreadyDownloadedKey));
+
+            if (forceDownload || !alreadyDownloaded) {
+                try {
+                    downloadBlob(JSON.stringify(payload, null, 2), filename, 'application/json;charset=utf-8;');
+                    localStorage.setItem(alreadyDownloadedKey, new Date().toISOString());
+                    showToast(`💾 บันทึกไฟล์ ${filename} เรียบร้อย`);
+                    return true;
+                } catch (err) {
+                    console.warn('Auto JSON download warning:', err);
+                    if (forceDownload) {
+                        showToast('⚠️ เบราว์เซอร์บล็อกการดาวน์โหลดอัตโนมัติ กรุณาลองอีกครั้ง');
+                    }
+                    return false;
+                }
+            }
+            return false;
+        };
+
+        window.startDailyJsonScheduler = function() {
+            if (dailyJsonTimer) {
+                clearInterval(dailyJsonTimer);
+                dailyJsonTimer = null;
+            }
+            window.saveDailyJsonBackup({ forceDownload: false });
+            dailyJsonTimer = setInterval(() => {
+                if (!document.hidden) {
+                    window.saveDailyJsonBackup({ forceDownload: false });
+                }
+            }, 60000);
         };
 
         // ================= การเริ่มต้นระบบ (Initialization) =================
@@ -5555,6 +5964,7 @@
                     if (Array.isArray(st.parkings)) parkings = st.parkings;
                     if (Array.isArray(st.historyLogs)) historyLogs = st.historyLogs;
                     if (Array.isArray(st.stickerRecords)) stickerRecords = st.stickerRecords;
+                    if (Array.isArray(st.stickerAuditLogs)) stickerAuditLogs = st.stickerAuditLogs;
                     if (Array.isArray(st.advanceNotices)) advanceNotices = st.advanceNotices;
                     if (Array.isArray(st.feeRecords)) feeRecords = st.feeRecords;
                     if (Array.isArray(st.qrDatabase)) qrDatabase = st.qrDatabase;
@@ -5568,10 +5978,19 @@
                         layouts = st.layouts;
                     }
                     if (st.houseConfig && typeof st.houseConfig === 'object') houseConfig = st.houseConfig;
+                    if (st.notifyConfig && typeof st.notifyConfig === 'object') notifyConfig = { ...notifyConfig, ...st.notifyConfig };
                     if (typeof st.feeThreshold === 'number') feeThreshold = st.feeThreshold;
                     if (typeof st.feeMonthlyRate === 'number') feeMonthlyRate = st.feeMonthlyRate;
-                    if (st.lastDailyReset0600) lastDailyResetKey = String(st.lastDailyReset0600);
+                    if (st.lastDailyReset1800) lastDailyResetKey = String(st.lastDailyReset1800);
                 }
+
+                const savedPhotos = await loadStateFromIDB(sk('car_photos_v3'));
+                if (savedPhotos && typeof savedPhotos === 'object') {
+                    carPhotoMap = savedPhotos;
+                }
+                if (document.getElementById('setting-tg-token')) document.getElementById('setting-tg-token').value = notifyConfig.tgToken || '';
+                if (document.getElementById('setting-tg-chatid')) document.getElementById('setting-tg-chatid').value = notifyConfig.tgChatId || '';
+                if (document.getElementById('setting-line-token')) document.getElementById('setting-line-token').value = notifyConfig.lineToken || '';
 
                 const savedUsers = localStorage.getItem(sk('users_v3'));
                 if (savedUsers) {
@@ -5617,11 +6036,13 @@
             }
 
             window.startDailyResetScheduler();
+            window.startDailyJsonScheduler();
             window.startAutoSyncTimer();
             window.syncFromGoogleSheets(false);
             document.addEventListener('visibilitychange', () => {
                 if (!document.hidden) {
                     window.checkAndRunDailyReset();
+                    window.saveDailyJsonBackup({ forceDownload: false });
                     window.syncFromGoogleSheets(false);
                 }
             });
